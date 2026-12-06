@@ -6,7 +6,7 @@
 
 **Scan with a webcam and move files between your PC and your phone.**
 
-The Windows companion to QuickScan for Android. No ads, no accounts, no cloud.
+The Desktop companion to QuickScan Mobile. No ads, no accounts, no cloud.
 
 [![Latest Release](https://img.shields.io/github/v/release/notfuz/QuickScan-Desktop?style=for-the-badge&color=5B4BE1&label=LATEST%20RELEASE)](../../releases/latest)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/notfuz/QuickScan-Desktop/build.yml?style=for-the-badge&label=BUILD)](../../actions/workflows/build.yml)
@@ -38,7 +38,7 @@ The Windows companion to QuickScan for Android. No ads, no accounts, no cloud.
 
 ## Phone Transfer
 
-Pair your phone with the QuickScan app for Android, then move files in either direction.
+Pair your phone with the QuickScan Mobile, then move files in either direction.
 
 1. On the PC, open **Transfer** and choose **Show pairing code**.
 2. On the phone, open QuickScan, go to **More**, then **Computer**, and scan the code. You can also type the address and six digit code shown on the PC.
@@ -133,7 +133,7 @@ QuickScan is an independent project and is **not affiliated with, endorsed by, o
 
 <br>
 
-[**Download Latest Release**](https://github.com/notfuz/QuickScan-Desktop/releases) · [**Report an Issue**](https://github.com/notfuz/QuickScan-Desktop/issues) · [**QuickScan for Android**](https://github.com/notfuz/QuickScan)
+[**Download Latest Release**](https://github.com/notfuz/QuickScan-Desktop/releases) · [**Report an Issue**](https://github.com/notfuz/QuickScan-Desktop/issues) · [**QuickScan Mobile**](https://github.com/notfuz/QuickScan)
 
 <sub>Developed and maintained by <a href="https://github.com/notfuz">notfuz</a></sub>
 
