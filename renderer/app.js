@@ -88,14 +88,20 @@ async function go(view, extra = {}) {
   // into the same page and show everything twice, so each call builds off-screen and only the latest one is shown.
   const token = ++navToken;
   const main = document.createElement('div');
+  let shown = false;
+  // Returns false if a newer navigation has taken over. Views that need real layout (the webcam) call it early.
+  const reveal = () => {
+    if (token !== navToken) return false;
+    if (!shown) { shown = true; $main().replaceChildren(...main.childNodes); }
+    return true;
+  };
   if (view === 'library') await viewLibrary(main);
   else if (view === 'detail') viewDetail(main);
-  else if (view === 'scan') await viewScan(main);
+  else if (view === 'scan') await viewScan(main, reveal);
   else if (view === 'review') viewReview(main);
   else if (view === 'transfer') await viewTransfer(main);
   else if (view === 'settings') await viewSettings(main);
-  if (token !== navToken) return;
-  $main().replaceChildren(...main.childNodes);
+  reveal();
 }
 
 // ---- library --------------------------------------------------------------
@@ -189,7 +195,7 @@ function stopCamera() {
 }
 function setMode(mode) { state.mode = mode; localStorage.setItem('qs.mode', mode); state.idPending = []; if (state.view === 'scan') go('scan'); }
 
-async function viewScan(main) {
+async function viewScan(main, reveal) {
   const status = h('div', { class: 'error' });
   const video = h('video', { playsinline: true, muted: true, autoplay: true });
   const overlay = h('canvas');
@@ -217,6 +223,7 @@ async function viewScan(main) {
         shutter,
         h('button', { class: 'btn', disabled: !count, onclick: () => go('review', { reviewIndex: state.drafts.length - 1 }) }, 'Review (' + count + ')'), fileInput)));
   showHint();
+  if (!reveal()) return; // the page must be on screen before the camera is sized
   await startCamera({ video, overlay, stage, wrap, select, status, shutter });
 }
 
