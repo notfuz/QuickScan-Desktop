@@ -254,8 +254,9 @@ function createWindow() {
 let pendingUpdate = null;   // { version, downloaded }
 let updating = false;
 function installNow() {
-  // Silent: the installed app updates in place, with no setup wizard, then starts again.
-  autoUpdater.quitAndInstall(true, true);
+  // Not silent, so the installer's progress bar is visible. An update skips the setup questions and the
+  // app starts again by itself when it is done.
+  autoUpdater.quitAndInstall(false, true);
 }
 function startUpdate() {
   if (!pendingUpdate || updating) return;
@@ -284,7 +285,7 @@ function setupUpdates() {
       type: 'info', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1,
       title: 'QuickScan update',
       message: `QuickScan ${info.version} is ready to install.`,
-      detail: 'Restart now to update. It installs in the background, or on the next time you close the app.',
+      detail: 'Restart now to update. A progress window shows while it installs, then QuickScan opens again.',
     }).then((r) => { if (r.response === 0) installNow(); });
   });
   const check = () => autoUpdater.checkForUpdates().catch(() => {});

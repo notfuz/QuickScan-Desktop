@@ -54,10 +54,21 @@ const fileUrl = (u) => u;
 const MODES = [['single', 'Single'], ['batch', 'Batch'], ['id', 'ID Cards'], ['text', 'Extract Text']];
 const state = {
   view: 'library', scans: [], query: '', detailId: null, detailTab: 'pages',
+  orient: localStorage.getItem('qs.orient') === 'landscape' ? 'landscape' : 'portrait',
   mode: localStorage.getItem('qs.mode') || 'single', pill: localStorage.getItem('qs.pill') === 'batch', auto: false,
   drafts: [], idPending: [], reviewIndex: 0, tx: null, pairing: null, ocrNote: '',
 };
 const cam = { stream: null, timer: null, video: null, overlay: null, last: null, steady: 0, armed: true, smooth: null, missed: 0, busy: false };
+// Pages are taller than wide, so the camera view is a portrait crop of the webcam frame by default.
+// ID cards are wide, so that mode always uses the full landscape frame.
+const PORTRAIT = 3 / 4;
+const usePortrait = () => state.mode !== 'id' && state.orient === 'portrait';
+function cropOf(v) {
+  const vw = v.videoWidth, vh = v.videoHeight;
+  if (!usePortrait()) return { sx: 0, sy: 0, sw: vw, sh: vh };
+  const sw = Math.min(vw, Math.round(vh * PORTRAIT)), sh = Math.min(vh, Math.round(sw / PORTRAIT));
+  return { sx: Math.round((vw - sw) / 2), sy: Math.round((vh - sh) / 2), sw, sh };
+}
 const isBatch = () => state.mode === 'batch' || (state.mode === 'text' && state.pill);
 
 async function refreshScans() { state.scans = await window.qs.list(); }
@@ -216,6 +227,7 @@ async function viewScan(main, reveal) {
       h('div', { class: 'row' },
         h('div', { class: 'pill' }, MODES.map(([id, label]) => h('button', { class: state.mode === id ? 'on' : '', onclick: () => setMode(id) }, label))),
         state.mode === 'text' ? h('div', { class: 'pill' }, [['Single', false], ['Batch', true]].map(([l, v]) => h('button', { class: state.pill === v ? 'on' : '', onclick: () => { state.pill = v; localStorage.setItem('qs.pill', v ? 'batch' : 'single'); go('scan'); } }, l))) : null,
+        state.mode === 'id' ? null : h('div', { class: 'pill', title: 'Shape of the camera view' }, [['portrait', 'Portrait'], ['landscape', 'Landscape']].map(([id, label]) => h('button', { class: state.orient === id ? 'on' : '', onclick: () => { state.orient = id; localStorage.setItem('qs.orient', id); go('scan'); } }, label))),
         h('label', { class: 'row muted' }, h('input', { type: 'checkbox', checked: state.auto, onchange: (e) => { state.auto = e.target.checked; } }), 'Auto capture')),
       wrap, status,
       h('div', { class: 'row', style: 'justify-content:center;gap:24px' },
@@ -254,7 +266,8 @@ async function startCamera(ui) {
   ui.video.srcObject = cam.stream;
   await ui.video.play().catch(() => {});
   const fit = () => {
-    const vw = ui.video.videoWidth || 16, vh = ui.video.videoHeight || 9;
+    const c = ui.video.videoWidth ? cropOf(ui.video) : { sw: 16, sh: 9 };
+    const vw = c.sw, vh = c.sh;
     const k = Math.min(ui.wrap.clientWidth / vw, ui.wrap.clientHeight / vh);
     ui.stage.style.width = vw * k + 'px'; ui.stage.style.height = vh * k + 'px';
     ui.overlay.width = Math.round(vw * k); ui.overlay.height = Math.round(vh * k);
@@ -267,9 +280,10 @@ async function startCamera(ui) {
   cam.timer = setInterval(() => {
     const v = cam.video;
     if (!v || v.readyState < 2 || !v.videoWidth) return;
-    const k = 320 / Math.max(v.videoWidth, v.videoHeight);
-    small.width = Math.round(v.videoWidth * k); small.height = Math.round(v.videoHeight * k);
-    sctx.drawImage(v, 0, 0, small.width, small.height);
+    const c = cropOf(v);
+    const k = 320 / Math.max(c.sw, c.sh);
+    small.width = Math.round(c.sw * k); small.height = Math.round(c.sh * k);
+    sctx.drawImage(v, c.sx, c.sy, c.sw, c.sh, 0, 0, small.width, small.height);
     const found = S.detectCorners(sctx.getImageData(0, 0, small.width, small.height));
     const prev = cam.last;
     const still = found && prev && found.every((x, i) => Math.abs(x - prev[i]) < 0.025);
@@ -300,8 +314,9 @@ function capture() {
   const v = cam.video;
   if (!v || !v.videoWidth || cam.busy) return;
   cam.busy = true;
-  const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
-  const g = c.getContext('2d'); g.drawImage(v, 0, 0);
+  const crop = cropOf(v);
+  const c = document.createElement('canvas'); c.width = crop.sw; c.height = crop.sh;
+  const g = c.getContext('2d'); g.drawImage(v, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.sw, crop.sh);
   const draft = makeDraft(g.getImageData(0, 0, c.width, c.height));
   cam.busy = false;
   gotDrafts([draft]);
