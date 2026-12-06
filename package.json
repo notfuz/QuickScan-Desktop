@@ -1,0 +1,56 @@
+{
+  "name": "quickscan-desktop",
+  "productName": "QuickScan",
+  "version": "1.0.0",
+  "description": "QuickScan for desktop: webcam scanning and file transfer with your phone",
+  "main": "main.js",
+  "author": "notfuz",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/scan.test.js && node test/server.test.js && node test/export.test.js",
+    "dist": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
+    "jszip": "3.10.1",
+    "pdf-lib": "1.17.1",
+    "qrcode": "1.5.4",
+    "tesseract.js": "5.1.1"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "app.quickscan.desktop",
+    "productName": "QuickScan",
+    "files": [
+      "main.js",
+      "preload.js",
+      "server.js",
+      "store.js",
+      "export.js",
+      "ocr.js",
+      "renderer/**",
+      "build/icon.png",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/tesseract.js-core/**",
+      "node_modules/@tesseract.js-data/**"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "QuickScan-Setup-${version}.exe"
+    }
+  }
+}

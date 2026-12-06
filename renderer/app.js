@@ -1,0 +1,470 @@
+'use strict';
+const S = window.QSScan;
+const FULL = [0, 0, 1, 0, 1, 1, 0, 1];
+
+// ---- small helpers -------------------------------------------------------
+const GLYPHS = {
+  camera: 'M4,8h3l1.5,-2h7l1.5,2h3a1,1 0 0 1 1,1v9a1,1 0 0 1 -1,1h-16a1,1 0 0 1 -1,-1v-9a1,1 0 0 1 1,-1zM8.5,13.5a3.5,3.5 0 1,0 7,0a3.5,3.5 0 1,0 -7,0',
+  library: 'M8,3h9a1,1 0 0 1 1,1v11a1,1 0 0 1 -1,1h-9a1,1 0 0 1 -1,-1v-11a1,1 0 0 1 1,-1zM3.5,7v12a1,1 0 0 0 1,1h10M10,8h5M10,11.5h5',
+  transfer: 'M4,8h14l-3,-3M20,16h-14l3,3',
+  phone: 'M8,3h8a1,1 0 0 1 1,1v16a1,1 0 0 1 -1,1h-8a1,1 0 0 1 -1,-1v-16a1,1 0 0 1 1,-1zM11,18h2',
+  image: 'M4,5h16a1,1 0 0 1 1,1v12a1,1 0 0 1 -1,1h-16a1,1 0 0 1 -1,-1v-12a1,1 0 0 1 1,-1zM7,9.5a1.5,1.5 0 1,0 3,0a1.5,1.5 0 1,0 -3,0M3,17l5,-5l4,4l3,-3l6,6',
+  folder: 'M3,7a1,1 0 0 1 1,-1h5l2,2h8a1,1 0 0 1 1,1v9a1,1 0 0 1 -1,1h-15a1,1 0 0 1 -1,-1z',
+  share: 'M12,15V4M8,8l4,-4l4,4M5,13v6a1,1 0 0 0 1,1h12a1,1 0 0 0 1,-1v-6',
+  trash: 'M5,7h14M10,7V4h4v3M7,7l1,13h8l1,-13M10,11v6M14,11v6',
+  pencil: 'M4,20l1,-4l11,-11l3,3l-11,11zM14,7l3,3',
+  search: 'M4,10.5a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0M15.5,15.5l5,5',
+  plus: 'M12,5v14M5,12h14',
+  check: 'M5,12l5,5l9,-10',
+};
+function icon(name, size = 20) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  el.setAttribute('viewBox', '0 0 24 24'); el.setAttribute('width', size); el.setAttribute('height', size); el.setAttribute('class', 'i');
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', GLYPHS[name]); el.appendChild(p);
+  return el;
+}
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'style') el.style.cssText = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value') el.value = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(kid));
+  return el;
+}
+const $main = () => document.getElementById('main');
+let toastTimer;
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+}
+const fmtDate = (ms) => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+const fmtSize = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+const fileUrl = (u) => u;
+
+// ---- state ----------------------------------------------------------------
+const MODES = [['single', 'Single'], ['batch', 'Batch'], ['id', 'ID Cards'], ['text', 'Extract Text']];
+const state = {
+  view: 'library', scans: [], query: '', detailId: null, detailTab: 'pages',
+  mode: localStorage.getItem('qs.mode') || 'single', pill: localStorage.getItem('qs.pill') === 'batch', auto: false,
+  drafts: [], idPending: [], reviewIndex: 0, tx: null, pairing: null, ocrNote: '',
+};
+const cam = { stream: null, timer: null, video: null, overlay: null, last: null, steady: 0, armed: true, smooth: null, missed: 0, busy: false };
+const isBatch = () => state.mode === 'batch' || (state.mode === 'text' && state.pill);
+
+async function refreshScans() { state.scans = await window.qs.list(); }
+
+// ---- navigation -----------------------------------------------------------
+function renderNav() {
+  const items = [['library', 'Library', 'library'], ['scan', 'Scan', 'camera'], ['transfer', 'Transfer', 'transfer']];
+  const nav = document.getElementById('nav');
+  nav.replaceChildren(
+    h('div', { class: 'brand' }, h('div', { class: 'logo' }, 'QS'), h('span', {}, 'QuickScan')),
+    ...items.map(([id, label, glyph]) => h('button', { class: 'nav-item' + (state.view === id || (id === 'library' && state.view === 'detail') || (id === 'scan' && state.view === 'review') ? ' active' : ''), onclick: () => go(id) }, icon(glyph), h('span', {}, label))),
+    h('div', { class: 'nav-foot' }, 'No ads. No accounts.'),
+  );
+}
+async function go(view, extra = {}) {
+  stopCamera();
+  Object.assign(state, extra, { view });
+  renderNav();
+  const main = $main(); main.replaceChildren();
+  if (view === 'library') await viewLibrary(main);
+  else if (view === 'detail') viewDetail(main);
+  else if (view === 'scan') await viewScan(main);
+  else if (view === 'review') viewReview(main);
+  else if (view === 'transfer') await viewTransfer(main);
+}
+
+// ---- library --------------------------------------------------------------
+async function viewLibrary(main) {
+  await refreshScans();
+  const grid = h('div', { class: 'grid' });
+  const fill = () => {
+    const q = state.query.toLowerCase();
+    const shown = state.scans.filter((s) => !q || s.name.toLowerCase().includes(q) || s.text.toLowerCase().includes(q));
+    grid.replaceChildren(...shown.map((s) => h('button', { class: 'doc', onclick: () => go('detail', { detailId: s.id, detailTab: 'pages' }) },
+      h('img', { class: 'thumb', src: fileUrl(s.urls[0]), alt: '' }),
+      h('div', { class: 'meta' }, h('div', { class: 'name' }, s.name), h('div', { class: 'muted' }, fmtDate(s.created) + ' · ' + s.pages + (s.pages === 1 ? ' page' : ' pages'))))));
+    if (!shown.length) grid.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' }, state.scans.length ? 'No matches.' : 'Your scans will appear here. Choose Scan to use a webcam, or import images.'));
+  };
+  const search = h('input', { type: 'search', placeholder: 'Search names and text', value: state.query, oninput: (e) => { state.query = e.target.value; fill(); } });
+  main.append(
+    h('div', { class: 'header' }, h('div', {}, h('h1', {}, 'Library'), h('div', { class: 'sub' }, state.scans.length + (state.scans.length === 1 ? ' document' : ' documents'))), h('div', { class: 'grow' }), search,
+      h('button', { class: 'btn light', onclick: () => go('scan') }, icon('plus'), 'New scan')),
+    h('div', { class: 'page' }, grid));
+  fill();
+}
+
+// ---- detail ---------------------------------------------------------------
+function viewDetail(main) {
+  const scan = state.scans.find((s) => s.id === state.detailId);
+  if (!scan) return go('library');
+  const textArea = h('textarea', { rows: 14, placeholder: scan.reading ? 'Reading the text...' : 'No text found.', style: 'height:340px' });
+  textArea.value = scan.text;
+  const menuHost = h('div', { style: 'position:relative' });
+  const exportMenu = () => {
+    const close = () => menuHost.replaceChildren();
+    if (menuHost.firstChild) return close();
+    const entry = (label, format) => h('button', { onclick: async () => {
+      close();
+      try {
+        let files = await window.qs.buildExport(scan.id, format.replace('png', 'jpg'));
+        if (format === 'png') files = await Promise.all(files.map(toPng));
+        const where = await window.qs.saveFiles(files);
+        if (where) toast('Saved');
+      } catch (e) { toast('Export failed: ' + e.message); }
+    } }, label);
+    menuHost.append(h('div', { class: 'menu', style: 'top:6px;left:0' }, entry('PDF document', 'pdf'), entry('JPG images', 'jpg'), entry('PNG images', 'png'), entry('Plain text', 'txt'), entry('Word document', 'docx')));
+  };
+  const rename = h('input', { type: 'text', value: scan.name, style: 'font-weight:700;font-size:16px', onchange: async (e) => { await window.qs.rename(scan.id, e.target.value); await refreshScans(); toast('Renamed'); } });
+  const tabs = h('div', { class: 'pill' },
+    ['pages', 'text'].map((t) => h('button', { class: state.detailTab === t ? 'on' : '', onclick: () => { state.detailTab = t; go('detail'); } }, t === 'pages' ? 'Pages' : 'Text (OCR)')));
+  const body = state.detailTab === 'pages'
+    ? h('div', { class: 'pages' }, scan.urls.map((u) => h('img', { src: fileUrl(u), alt: '' })))
+    : h('div', { class: 'card' }, textArea,
+      h('div', { class: 'row', style: 'margin-top:10px' },
+        h('button', { class: 'btn small', onclick: async () => { await navigator.clipboard.writeText(textArea.value); toast('Text copied'); } }, 'Copy all'),
+        h('button', { class: 'btn small', onclick: async () => { await window.qs.setText(scan.id, textArea.value); await refreshScans(); toast('Text saved'); } }, 'Save edits'),
+        h('button', { class: 'btn small', disabled: scan.reading, onclick: () => { window.qs.readText(scan.id); toast('Reading the text again'); } }, 'Read again'),
+        scan.reading ? h('span', { class: 'muted' }, 'Reading the text...') : null));
+  main.append(
+    h('div', { class: 'header' }, h('button', { class: 'btn light', onclick: () => go('library') }, 'Back'), h('div', { class: 'grow' }), rename),
+    h('div', { class: 'page' }, h('div', { class: 'split' },
+      h('div', { class: 'list' }, tabs, body),
+      h('div', { class: 'card list' },
+        h('div', { class: 'muted' }, fmtDate(scan.created) + ' · ' + scan.pages + (scan.pages === 1 ? ' page' : ' pages')),
+        h('div', {}, h('button', { class: 'btn', onclick: exportMenu }, icon('share'), 'Export'), menuHost),
+        h('button', { class: 'btn', onclick: async () => { await window.qs.txQueueScan(scan.id); toast('Ready for your phone. Open QuickScan on the phone to receive it.'); } }, icon('phone'), 'Send to phone'),
+        h('button', { class: 'btn', onclick: () => window.qs.openPdf(scan.id) }, icon('library'), 'Open PDF'),
+        h('button', { class: 'btn danger', onclick: async () => { if (confirm('Delete "' + scan.name + '"?')) { await window.qs.remove(scan.id); go('library'); } } }, icon('trash'), 'Delete')))));
+}
+async function toPng(file) {
+  const bitmap = await createImageBitmap(new Blob([file.data], { type: 'image/jpeg' }));
+  const c = document.createElement('canvas'); c.width = bitmap.width; c.height = bitmap.height;
+  c.getContext('2d').drawImage(bitmap, 0, 0);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  return { name: file.name.replace(/\.jpg$/i, '.png'), data: new Uint8Array(await blob.arrayBuffer()) };
+}
+
+// ---- camera ---------------------------------------------------------------
+function stopCamera() {
+  clearInterval(cam.timer); cam.timer = null;
+  if (cam.stream) cam.stream.getTracks().forEach((t) => t.stop());
+  cam.stream = null; cam.video = null; cam.overlay = null; cam.smooth = null; cam.last = null;
+}
+function setMode(mode) { state.mode = mode; localStorage.setItem('qs.mode', mode); state.idPending = []; if (state.view === 'scan') go('scan'); }
+
+async function viewScan(main) {
+  const status = h('div', { class: 'error' });
+  const video = h('video', { playsinline: true, muted: true, autoplay: true });
+  const overlay = h('canvas');
+  const stage = h('div', { class: 'stage' }, video, overlay);
+  const hint = h('div', { class: 'hint', style: 'display:none' });
+  const wrap = h('div', { class: 'stage-wrap' }, stage, hint);
+  const select = h('select', { title: 'Camera', onchange: (e) => { localStorage.setItem('qs.camera', e.target.value); go('scan'); } });
+  const shutter = h('button', { class: 'shutter', title: 'Capture (Space)', disabled: true, onclick: () => capture() });
+  const fileInput = h('input', { type: 'file', accept: 'image/*', multiple: true, style: 'display:none', onchange: (e) => importImages([...e.target.files]) });
+  const count = state.drafts.length;
+  const showHint = () => {
+    const t = state.mode === 'id' ? (state.idPending.length ? 'Now the back of the card' : 'Front of the card') : '';
+    hint.textContent = t; hint.style.display = t ? '' : 'none';
+  };
+  main.append(
+    h('div', { class: 'header' }, h('div', {}, h('h1', {}, 'Scan'), h('div', { class: 'sub' }, 'Use a webcam, or import photos')), h('div', { class: 'grow' }), select),
+    h('div', { class: 'page' },
+      h('div', { class: 'row' },
+        h('div', { class: 'pill' }, MODES.map(([id, label]) => h('button', { class: state.mode === id ? 'on' : '', onclick: () => setMode(id) }, label))),
+        state.mode === 'text' ? h('div', { class: 'pill' }, [['Single', false], ['Batch', true]].map(([l, v]) => h('button', { class: state.pill === v ? 'on' : '', onclick: () => { state.pill = v; localStorage.setItem('qs.pill', v ? 'batch' : 'single'); go('scan'); } }, l))) : null,
+        h('label', { class: 'row muted' }, h('input', { type: 'checkbox', checked: state.auto, onchange: (e) => { state.auto = e.target.checked; } }), 'Auto capture')),
+      wrap, status,
+      h('div', { class: 'row', style: 'justify-content:center;gap:24px' },
+        h('button', { class: 'btn', onclick: () => fileInput.click() }, icon('image'), 'Import images'),
+        shutter,
+        h('button', { class: 'btn', disabled: !count, onclick: () => go('review', { reviewIndex: state.drafts.length - 1 }) }, 'Review (' + count + ')'), fileInput)));
+  showHint();
+  await startCamera({ video, overlay, stage, wrap, select, status, shutter });
+}
+
+async function startCamera(ui) {
+  const saved = localStorage.getItem('qs.camera');
+  const ask = (video) => navigator.mediaDevices.getUserMedia({ video, audio: false });
+  try {
+    try {
+      cam.stream = await ask({ width: { ideal: 1920 }, height: { ideal: 1080 }, ...(saved ? { deviceId: { exact: saved } } : {}) });
+    } catch (e) {
+      if (!saved || e.name !== 'OverconstrainedError') throw e;
+      localStorage.removeItem('qs.camera');
+      cam.stream = await ask({ width: { ideal: 1920 }, height: { ideal: 1080 } });
+    }
+  } catch (e) {
+    ui.status.replaceChildren(
+      e.name === 'NotAllowedError' ? 'Windows is blocking the camera. Open Settings, Privacy and security, Camera, and allow desktop apps to use it.'
+        : e.name === 'NotFoundError' ? 'No camera found. Plug in a webcam, then ' : 'Could not open the camera: ' + e.message,
+      e.name === 'NotFoundError' ? h('button', { class: 'btn small', onclick: () => go('scan') }, 'Retry') : null);
+    ui.wrap.replaceChildren(h('div', { class: 'empty', style: 'color:#aaa' }, 'No camera'));
+    return;
+  }
+  if (state.view !== 'scan') { stopCamera(); return; }
+  const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+  const current = cam.stream.getVideoTracks()[0].getSettings().deviceId;
+  ui.select.replaceChildren(...devices.map((d, i) => h('option', { value: d.deviceId, selected: d.deviceId === current }, d.label || 'Camera ' + (i + 1))));
+  cam.video = ui.video; cam.overlay = ui.overlay;
+  ui.video.srcObject = cam.stream;
+  await ui.video.play().catch(() => {});
+  const fit = () => {
+    const vw = ui.video.videoWidth || 16, vh = ui.video.videoHeight || 9;
+    const k = Math.min(ui.wrap.clientWidth / vw, ui.wrap.clientHeight / vh);
+    ui.stage.style.width = vw * k + 'px'; ui.stage.style.height = vh * k + 'px';
+    ui.overlay.width = Math.round(vw * k); ui.overlay.height = Math.round(vh * k);
+  };
+  ui.video.addEventListener('loadedmetadata', fit); fit();
+  window.addEventListener('resize', fit, { once: true });
+  ui.shutter.disabled = false;
+  const small = document.createElement('canvas'); const sctx = small.getContext('2d', { willReadFrequently: true });
+  cam.steady = 0; cam.armed = true; cam.missed = 0;
+  cam.timer = setInterval(() => {
+    const v = cam.video;
+    if (!v || v.readyState < 2 || !v.videoWidth) return;
+    const k = 320 / Math.max(v.videoWidth, v.videoHeight);
+    small.width = Math.round(v.videoWidth * k); small.height = Math.round(v.videoHeight * k);
+    sctx.drawImage(v, 0, 0, small.width, small.height);
+    const found = S.detectCorners(sctx.getImageData(0, 0, small.width, small.height));
+    const prev = cam.last;
+    const still = found && prev && found.every((x, i) => Math.abs(x - prev[i]) < 0.025);
+    cam.steady = still ? cam.steady + 1 : 0;
+    if (!still) cam.armed = true;
+    cam.last = found;
+    if (found) {
+      cam.missed = 0;
+      const old = cam.smooth;
+      cam.smooth = !old || found.some((x, i) => Math.abs(x - old[i]) > 0.12) ? found : found.map((x, i) => old[i] + (x - old[i]) * 0.35);
+    } else if (++cam.missed > 6) cam.smooth = null;
+    drawOutline(cam.overlay, cam.smooth);
+    if (state.auto && cam.armed && cam.steady >= 5 && !cam.busy) { cam.armed = false; capture(); }
+  }, 180);
+}
+function drawOutline(canvas, c, keep = false) {
+  const g = canvas.getContext('2d');
+  if (!keep) g.clearRect(0, 0, canvas.width, canvas.height);
+  if (!c) return;
+  g.strokeStyle = '#2BD4A8'; g.lineWidth = 4; g.lineJoin = 'round'; g.beginPath();
+  for (let i = 0; i < 4; i++) g[i ? 'lineTo' : 'moveTo'](c[i * 2] * canvas.width, c[i * 2 + 1] * canvas.height);
+  g.closePath(); g.stroke();
+}
+function makeDraft(src) {
+  return { src, corners: S.detectCorners(src) || FULL.slice(), filter: 'enhance', turns: 0 };
+}
+function capture() {
+  const v = cam.video;
+  if (!v || !v.videoWidth || cam.busy) return;
+  cam.busy = true;
+  const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+  const g = c.getContext('2d'); g.drawImage(v, 0, 0);
+  const draft = makeDraft(g.getImageData(0, 0, c.width, c.height));
+  cam.busy = false;
+  gotDrafts([draft]);
+}
+async function importImages(files) {
+  const drafts = [];
+  for (const f of files) {
+    try {
+      const bmp = await createImageBitmap(f);
+      const k = Math.min(1, 3000 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      const g = c.getContext('2d'); g.drawImage(bmp, 0, 0, c.width, c.height);
+      drafts.push(makeDraft(g.getImageData(0, 0, c.width, c.height)));
+    } catch { toast('Could not read ' + f.name); }
+  }
+  if (drafts.length) gotDrafts(drafts, true);
+}
+function gotDrafts(added, imported = false) {
+  if (state.mode === 'id') {
+    const all = state.idPending.concat(added);
+    if (all.length >= 2) {
+      state.idPending = [];
+      state.drafts.push(composeId(all[0], all[1]));
+      go('review', { reviewIndex: state.drafts.length - 1 });
+    } else { state.idPending = all; go('scan'); }
+    return;
+  }
+  state.drafts.push(...added);
+  if (!isBatch() || imported) go('review', { reviewIndex: state.drafts.length - 1 });
+  else go('scan');
+}
+
+// ---- review ---------------------------------------------------------------
+function finalize(d, maxSide) {
+  return S.rotate(S.applyFilter(S.warp(d.src, d.corners, maxSide), d.filter), d.turns);
+}
+function toCanvas(img) {
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
+  return c;
+}
+function composeId(front, back) {
+  const w = 1240, h2 = 1754;
+  const sheet = document.createElement('canvas'); sheet.width = w; sheet.height = h2;
+  const g = sheet.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h2);
+  [front, back].forEach((d, i) => {
+    const card = toCanvas(finalize(d, 1400));
+    const k = Math.min(900 / card.width, 600 / card.height);
+    const cw = card.width * k, ch = card.height * k, cy = i ? 1230 : 520;
+    g.drawImage(card, w / 2 - cw / 2, cy - ch / 2, cw, ch);
+  });
+  return { src: g.getImageData(0, 0, w, h2), corners: FULL.slice(), filter: 'original', turns: 0 };
+}
+function viewReview(main) {
+  if (!state.drafts.length) return go('scan');
+  state.reviewIndex = Math.max(0, Math.min(state.reviewIndex, state.drafts.length - 1));
+  const i = state.reviewIndex, d = state.drafts[i];
+  const source = h('canvas'); const preview = h('canvas');
+  const scale = Math.min(1, 560 / Math.max(d.src.width, d.src.height));
+  source.width = Math.round(d.src.width * scale); source.height = Math.round(d.src.height * scale);
+  const srcCanvas = toCanvas(d.src);
+  const drawSource = () => {
+    const g = source.getContext('2d');
+    g.clearRect(0, 0, source.width, source.height); g.drawImage(srcCanvas, 0, 0, source.width, source.height);
+    drawOutline(source, d.corners, true);
+    g.fillStyle = '#2BD4A8';
+    for (let n = 0; n < 4; n++) { g.beginPath(); g.arc(d.corners[n * 2] * source.width, d.corners[n * 2 + 1] * source.height, 9, 0, 7); g.fill(); }
+  };
+  let queued = 0;
+  const drawPreview = () => {
+    clearTimeout(queued);
+    queued = setTimeout(() => {
+      const img = finalize(d, 900);
+      preview.width = img.width; preview.height = img.height;
+      preview.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
+    }, 30);
+  };
+  let active = -1;
+  source.addEventListener('pointerdown', (e) => {
+    const r = source.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    let best = 0, bestD = 9;
+    for (let n = 0; n < 4; n++) { const dd = Math.hypot(d.corners[n * 2] - x, d.corners[n * 2 + 1] - y); if (dd < bestD) { bestD = dd; best = n; } }
+    active = best; source.setPointerCapture(e.pointerId);
+  });
+  source.addEventListener('pointermove', (e) => {
+    if (active < 0) return;
+    const r = source.getBoundingClientRect();
+    d.corners[active * 2] = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    d.corners[active * 2 + 1] = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    drawSource();
+  });
+  const release = () => { if (active >= 0) { active = -1; drawPreview(); } };
+  source.addEventListener('pointerup', release); source.addEventListener('pointercancel', release);
+
+  const filters = [['original', 'Original'], ['enhance', 'Enhance'], ['grey', 'Grey'], ['bw', 'Black and white']];
+  const saveBtn = h('button', { class: 'btn primary', onclick: save }, icon('check'), 'Save');
+  async function save() {
+    saveBtn.disabled = true; saveBtn.lastChild.textContent = 'Saving...';
+    try {
+      const pages = [];
+      for (const dr of state.drafts) {
+        const c = toCanvas(finalize(dr, 2200));
+        const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88));
+        pages.push(new Uint8Array(await blob.arrayBuffer()));
+      }
+      const scan = await window.qs.save({ pages });
+      const wantText = state.mode === 'text';
+      state.drafts = []; state.idPending = [];
+      toast('Saved. Reading the text...');
+      await refreshScans();
+      go('detail', { detailId: scan.id, detailTab: wantText ? 'text' : 'pages' });
+    } catch (e) { toast('Could not save: ' + e.message); saveBtn.disabled = false; saveBtn.lastChild.textContent = 'Save'; }
+  }
+  main.append(
+    h('div', { class: 'header' }, h('div', {}, h('h1', {}, 'Review'), h('div', { class: 'sub' }, 'Page ' + (i + 1) + ' of ' + state.drafts.length)), h('div', { class: 'grow' }),
+      h('button', { class: 'btn light', disabled: i === 0, onclick: () => go('review', { reviewIndex: i - 1 }) }, 'Previous'),
+      h('button', { class: 'btn light', disabled: i === state.drafts.length - 1, onclick: () => go('review', { reviewIndex: i + 1 }) }, 'Next')),
+    h('div', { class: 'page' },
+      h('div', { class: 'muted' }, 'Drag the green corners on the left to crop. The result is on the right.'),
+      h('div', { class: 'review' }, h('div', { class: 'pane' }, source), h('div', { class: 'pane' }, preview)),
+      h('div', { class: 'row' }, filters.map(([id, label]) => h('button', { class: 'chip' + (d.filter === id ? ' on' : ''), onclick: () => go('review', { reviewIndex: i }, (d.filter = id)) }, label)),
+        h('button', { class: 'btn small', onclick: () => { d.turns = (d.turns + 1) % 4; go('review', { reviewIndex: i }); } }, 'Rotate'),
+        h('button', { class: 'btn small', onclick: () => { d.corners = FULL.slice(); go('review', { reviewIndex: i }); } }, 'No crop'),
+        h('button', { class: 'btn small danger', onclick: () => { state.drafts.splice(i, 1); go(state.drafts.length ? 'review' : 'scan', { reviewIndex: Math.max(0, i - 1) }); } }, 'Remove'),
+        h('button', { class: 'btn small', onclick: () => go('scan') }, icon('plus', 16), 'Add page'),
+        h('div', { class: 'grow', style: 'flex:1' }), saveBtn)));
+  drawSource(); drawPreview();
+}
+
+// ---- transfer -------------------------------------------------------------
+async function viewTransfer(main) {
+  state.tx = await window.qs.txInfo();
+  const tx = state.tx;
+  const pairBox = h('div', { class: 'card', style: 'display:flex;gap:20px;align-items:center;flex-wrap:wrap' });
+  const showPairing = async () => {
+    const p = await window.qs.txPairing();
+    state.pairing = p;
+    const host = p.hosts[0] || 'unknown';
+    pairBox.replaceChildren(
+      h('img', { class: 'qr', src: p.qr, alt: 'Pairing QR code' }),
+      h('div', { class: 'list' },
+        h('h2', {}, 'Pair your phone'),
+        h('div', { class: 'muted' }, 'Open QuickScan on your phone, go to More, then Computer, and scan this code.'),
+        h('div', { class: 'muted' }, 'Or type this address and code in the app:'),
+        h('div', {}, h('b', {}, host + ':' + p.port)),
+        h('div', { class: 'code' }, p.code),
+        h('div', { class: 'muted' }, 'Both devices must be on the same Wi-Fi. The code works once and expires in 5 minutes.'),
+        h('div', {}, h('button', { class: 'btn small', onclick: showPairing }, 'New code'))));
+  };
+  pairBox.replaceChildren(h('div', { class: 'list' }, h('h2', {}, 'Pair a phone'), h('div', { class: 'muted' }, 'Connect over your Wi-Fi to send files both ways.'), h('div', {}, h('button', { class: 'btn primary', onclick: showPairing }, icon('phone'), 'Show pairing code'))));
+
+  const devices = h('div', { class: 'list' }, tx.devices.length ? tx.devices.map((d) => h('div', { class: 'item' }, icon('phone'),
+    h('div', { class: 'grow' }, h('div', { class: 'name' }, d.name), h('div', { class: 'muted' }, 'Paired ' + fmtDate(d.pairedAt))),
+    h('button', { class: 'btn small danger', onclick: async () => { await window.qs.txRemoveDevice(d.id); go('transfer'); } }, 'Remove'))) : h('div', { class: 'muted' }, 'No paired phones yet.'));
+
+  const queue = h('div', { class: 'list' }, tx.outbox.length ? tx.outbox.map((f) => h('div', { class: 'item' }, icon('share'),
+    h('div', { class: 'grow' }, h('div', { class: 'name' }, f.name), h('div', { class: 'muted' }, fmtSize(f.size) + ' · waiting for the phone')),
+    h('button', { class: 'btn small', onclick: async () => { await window.qs.txRemoveQueued(f.id); go('transfer'); } }, 'Cancel'))) : h('div', { class: 'muted' }, 'Nothing waiting.'));
+
+  const inbox = h('div', { class: 'list' }, tx.inbox.length ? tx.inbox.map((f) => h('div', { class: 'item' }, icon('folder'),
+    h('div', { class: 'grow' }, h('div', { class: 'name' }, f.name), h('div', { class: 'muted' }, fmtSize(f.size) + ' · from ' + f.from + ' · ' + fmtDate(f.at))),
+    h('button', { class: 'btn small', onclick: () => window.qs.txOpenFile(f.path) }, 'Open'),
+    h('button', { class: 'btn small', onclick: () => window.qs.txShow(f.path) }, 'Show'))) : h('div', { class: 'muted' }, 'Files your phone sends will appear here.'));
+
+  const drop = h('div', { class: 'drop' }, 'Drop files here to send them to your phone, or ',
+    h('button', { class: 'btn small', onclick: async () => { const r = await window.qs.txPickFiles(); if (r.length) { toast(r.length + ' file(s) ready for the phone'); go('transfer'); } } }, 'Choose files'));
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', async (e) => {
+    e.preventDefault(); drop.classList.remove('over');
+    const paths = [...e.dataTransfer.files].map((f) => window.qs.pathFor(f)).filter(Boolean);
+    const r = await window.qs.txQueuePaths(paths);
+    if (r.length) { toast(r.length + ' file(s) ready for the phone'); go('transfer'); }
+  });
+
+  main.append(
+    h('div', { class: 'header' }, h('div', {}, h('h1', {}, 'Transfer'), h('div', { class: 'sub' }, tx.name + (tx.hosts[0] ? ' · ' + tx.hosts[0] + ':' + tx.port : ' · no network found'))), h('div', { class: 'grow' }),
+      h('button', { class: 'btn light', onclick: () => window.qs.txOpenInbox() }, icon('folder'), 'Open received folder')),
+    h('div', { class: 'page' }, pairBox,
+      h('div', { class: 'split' },
+        h('div', { class: 'list' }, h('h2', {}, 'Send to phone'), drop, queue, h('h2', { style: 'margin-top:10px' }, 'Received from phone'), inbox),
+        h('div', { class: 'list' }, h('h2', {}, 'Paired phones'), devices,
+          h('div', { class: 'muted' }, 'Transfers use your local network only and are not encrypted, so pair on a network you trust. Windows may ask to allow QuickScan through the firewall the first time: allow it on private networks.')))));
+}
+
+// ---- start ----------------------------------------------------------------
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && state.view === 'scan' && !['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(document.activeElement.tagName)) { e.preventDefault(); capture(); }
+});
+window.qs.on('toast', toast);
+window.qs.on('lib:changed', async () => {
+  await refreshScans();
+  if (state.view === 'library' || state.view === 'detail') go(state.view);
+});
+window.qs.on('tx:event', (ev) => {
+  if (ev.type === 'received') toast('Received ' + ev.item.name + ' from ' + ev.item.from);
+  else if (ev.type === 'paired') toast(ev.name + ' is now paired');
+  else if (ev.type === 'delivered') toast(ev.name + ' reached ' + ev.to);
+  if (state.view === 'transfer') go('transfer');
+});
+go('library');

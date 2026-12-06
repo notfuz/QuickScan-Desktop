@@ -1,0 +1,139 @@
+'use strict';
+const { app, BrowserWindow, ipcMain, dialog, shell, session, Notification } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { pathToFileURL } = require('url');
+const QRCode = require('qrcode');
+const { TransferServer } = require('./server');
+const { Store } = require('./store');
+const { buildPdf, buildExport, clean } = require('./export');
+const { recognize } = require('./ocr');
+
+if (!app.requestSingleInstanceLock()) app.quit();
+
+let win = null;
+let store, server;
+const inbox = [];            // files received from phones this session
+const ocrRunning = new Set();
+
+const send = (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); };
+
+function summary(scan) {
+  return {
+    id: scan.id, name: scan.name, created: scan.created, pages: scan.pages, text: scan.text,
+    urls: scan.pagePaths.map((p) => pathToFileURL(p).href),
+    reading: ocrRunning.has(scan.id),
+  };
+}
+
+async function readText(id) {
+  if (ocrRunning.has(id)) return;
+  ocrRunning.add(id);
+  send('lib:changed');
+  try {
+    const scan = store.get(id);
+    const text = await recognize(scan.pagePaths.map((p) => fs.readFileSync(p)));
+    if (fs.existsSync(store.dir(id))) store.update(id, { text });
+  } catch (e) {
+    send('toast', 'Could not read the text: ' + e.message);
+  } finally {
+    ocrRunning.delete(id);
+    send('lib:changed');
+  }
+}
+
+function setupIpc() {
+  ipcMain.handle('lib:list', () => store.list().map(summary));
+  ipcMain.handle('lib:save', async (_e, { pages, name }) => {
+    const buffers = pages.map((p) => Buffer.from(p));
+    const scan = store.create({ pages: buffers, pdf: await buildPdf(buffers), name });
+    readText(scan.id);
+    return summary(scan);
+  });
+  ipcMain.handle('lib:rename', (_e, id, name) => summary(store.update(id, { name: String(name).trim().slice(0, 120) || 'Scan' })));
+  ipcMain.handle('lib:setText', (_e, id, text) => summary(store.update(id, { text: String(text) })));
+  ipcMain.handle('lib:readText', (_e, id) => readText(id));
+  ipcMain.handle('lib:remove', (_e, id) => { store.remove(id); });
+  ipcMain.handle('lib:open', (_e, id) => shell.openPath(store.get(id).pdf));
+
+  ipcMain.handle('export:build', async (_e, id, format) => (await buildExport(store.get(id), format, fs)).map((f) => ({ name: f.name, data: f.data })));
+  ipcMain.handle('export:save', async (_e, files) => {
+    if (!files.length) return null;
+    if (files.length === 1) {
+      const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), files[0].name) });
+      if (r.canceled || !r.filePath) return null;
+      fs.writeFileSync(r.filePath, Buffer.from(files[0].data));
+      shell.showItemInFolder(r.filePath);
+      return r.filePath;
+    }
+    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: app.getPath('documents') });
+    if (r.canceled || !r.filePaths[0]) return null;
+    for (const f of files) fs.writeFileSync(path.join(r.filePaths[0], clean(f.name).replace(/\.\.+/g, '.') || 'file'), Buffer.from(f.data));
+    shell.openPath(r.filePaths[0]);
+    return r.filePaths[0];
+  });
+
+  ipcMain.handle('tx:info', () => ({
+    name: os.hostname(), port: server.port, hosts: require('./server').lanAddresses(),
+    devices: server.devices.map((d) => ({ id: d.id, name: d.name, pairedAt: d.pairedAt, lastSeen: d.lastSeen })),
+    outbox: server.listOutbox(), inbox, inboxDir: server.inboxDir,
+  }));
+  ipcMain.handle('tx:pairing', async () => {
+    const p = server.newPairing();
+    return { ...p, qr: await QRCode.toDataURL(p.link, { margin: 1, width: 280, color: { dark: '#1B1157', light: '#ffffff' } }) };
+  });
+  ipcMain.handle('tx:removeDevice', (_e, id) => server.removeDevice(id));
+  ipcMain.handle('tx:queueScan', (_e, id) => { const s = store.get(id); return server.queueFile(s.pdf, clean(s.name) + '.pdf'); });
+  ipcMain.handle('tx:pickFiles', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] });
+    if (r.canceled) return [];
+    return r.filePaths.map((p) => server.queueFile(p));
+  });
+  ipcMain.handle('tx:queuePaths', (_e, paths) => paths.filter((p) => fs.existsSync(p) && fs.statSync(p).isFile()).map((p) => server.queueFile(p)));
+  ipcMain.handle('tx:removeQueued', (_e, id) => server.removeQueued(id));
+  ipcMain.handle('tx:openInbox', () => shell.openPath(server.inboxDir));
+  ipcMain.handle('tx:show', (_e, file) => { if (file.startsWith(server.inboxDir)) shell.showItemInFolder(file); });
+  ipcMain.handle('tx:openFile', (_e, file) => { if (file.startsWith(server.inboxDir)) return shell.openPath(file); });
+}
+
+async function startServer() {
+  server = new TransferServer({
+    dataDir: path.join(app.getPath('userData'), 'transfer'),
+    inboxDir: path.join(app.getPath('documents'), 'QuickScan', 'Received'),
+    pcName: os.hostname(),
+  });
+  server.on('received', (item) => {
+    inbox.unshift(item);
+    send('tx:event', { type: 'received', item });
+    if (Notification.isSupported()) new Notification({ title: 'File received', body: `${item.name} from ${item.from}` }).show();
+  });
+  server.on('delivered', (i) => send('tx:event', { type: 'delivered', ...i }));
+  server.on('paired', (d) => send('tx:event', { type: 'paired', name: d.name }));
+  server.on('devices', () => send('tx:event', { type: 'devices' }));
+  server.on('outbox', () => send('tx:event', { type: 'outbox' }));
+  try { await server.start(); } catch (e) { dialog.showErrorBox('QuickScan', 'Could not start the transfer service: ' + e.message); }
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1180, height: 760, minWidth: 900, minHeight: 600, title: 'QuickScan', autoHideMenuBar: true, backgroundColor: '#F7F6FD',
+    icon: path.join(__dirname, 'build', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+}
+
+app.whenReady().then(async () => {
+  store = new Store(path.join(app.getPath('userData'), 'library'));
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media');
+  setupIpc();
+  await startServer();
+  createWindow();
+  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
+});
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('window-all-closed', () => { if (server) server.stop(); app.quit(); });
