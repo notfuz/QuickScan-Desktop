@@ -69,7 +69,7 @@ function renderNav() {
   nav.replaceChildren(
     h('div', { class: 'brand' }, h('div', { class: 'logo' }, 'QS'), h('span', {}, 'QuickScan')),
     ...items.map(([id, label, glyph]) => h('button', { class: 'nav-item' + (state.view === id || (id === 'library' && state.view === 'detail') || (id === 'scan' && state.view === 'review') ? ' active' : ''), onclick: () => go(id) }, icon(glyph), h('span', {}, label))),
-    updateButton(),
+    ...[updateButton()].filter(Boolean),
     h('div', { class: 'nav-foot' }, 'No ads. No accounts.'),
   );
 }
@@ -79,17 +79,23 @@ function updateButton() {
   const label = u.error ? 'Update failed. Try again' : u.downloading ? 'Downloading' + (u.percent != null ? ' ' + u.percent + '%' : '...') : 'Update to ' + u.version;
   return h('button', { class: 'update-btn', title: 'QuickScan ' + u.version + ' is available', disabled: u.downloading && !u.error, onclick: () => window.qs.startUpdate() }, icon('down'), h('span', {}, label));
 }
+let navToken = 0;
 async function go(view, extra = {}) {
   stopCamera();
   Object.assign(state, extra, { view });
   renderNav();
-  const main = $main(); main.replaceChildren();
+  // Views load data before they draw. Two quick go() calls (a click plus a background event) used to draw
+  // into the same page and show everything twice, so each call builds off-screen and only the latest one is shown.
+  const token = ++navToken;
+  const main = document.createElement('div');
   if (view === 'library') await viewLibrary(main);
   else if (view === 'detail') viewDetail(main);
   else if (view === 'scan') await viewScan(main);
   else if (view === 'review') viewReview(main);
   else if (view === 'transfer') await viewTransfer(main);
   else if (view === 'settings') await viewSettings(main);
+  if (token !== navToken) return;
+  $main().replaceChildren(...main.childNodes);
 }
 
 // ---- library --------------------------------------------------------------
@@ -431,8 +437,8 @@ async function viewSettings(main) {
       h('h2', {}, 'New scans from your phone'),
       h('div', { class: 'muted' }, 'When your phone is paired and on the same Wi-Fi, scans made since pairing can be copied to this computer automatically. The phone only sends while QuickScan is open on it.'),
       select,
-      h('div', { class: 'muted' }, 'Files arrive in your Documents folder, under QuickScan, then Received.'),
-      h('div', {}, h('button', { class: 'btn small', onclick: () => window.qs.txOpenInbox() }, 'Open received folder'))),
+      h('div', { class: 'muted' }, 'Received files go to Documents, QuickScan, Received. Your scans are also saved as PDFs in Documents, QuickScan, Scans.'),
+      h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => window.qs.txOpenInbox() }, 'Open received folder'), h('button', { class: 'btn small', onclick: () => window.qs.openScans() }, 'Open scans folder'))),
     h('div', { class: 'card list', style: 'margin-top:14px' },
       h('h2', {}, 'Updates'),
       h('label', { style: 'display:flex;gap:10px;align-items:center;cursor:pointer' },

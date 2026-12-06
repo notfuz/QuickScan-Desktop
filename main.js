@@ -34,6 +34,29 @@ const HOURS = 60 * 60 * 1000;
 let asking = false;
 let syncBatch = { count: 0, timer: null };
 
+// Every finished scan also gets a plain PDF in Documents\QuickScan\Scans, next to the Received folder.
+const scansDir = () => path.join(app.getPath('documents'), 'QuickScan', 'Scans');
+function uniqueIn(dir, base, ext) {
+  let file = path.join(dir, base + ext);
+  for (let n = 2; fs.existsSync(file); n++) file = path.join(dir, `${base} (${n})${ext}`);
+  return file;
+}
+function exportCopy(scan) {
+  try {
+    fs.mkdirSync(scansDir(), { recursive: true });
+    const file = uniqueIn(scansDir(), clean(scan.name) || 'Scan', '.pdf');
+    fs.copyFileSync(scan.pdf, file);
+    store.update(scan.id, { exported: file });
+  } catch { /* the library copy is what matters */ }
+}
+function renameCopy(scan, name) {
+  try {
+    if (!scan.exported || !fs.existsSync(scan.exported)) return;
+    const file = uniqueIn(scansDir(), clean(name) || 'Scan', '.pdf');
+    if (file !== scan.exported) { fs.renameSync(scan.exported, file); store.update(scan.id, { exported: file }); }
+  } catch { /* leave the old name */ }
+}
+
 let win = null;
 let store, server;
 const inbox = [];            // files received from phones this session
@@ -70,13 +93,22 @@ function setupIpc() {
   ipcMain.handle('lib:save', async (_e, { pages, name }) => {
     const buffers = pages.map((p) => Buffer.from(p));
     const scan = store.create({ pages: buffers, pdf: await buildPdf(buffers), name });
+    exportCopy(scan);
     readText(scan.id);
     return summary(scan);
   });
-  ipcMain.handle('lib:rename', (_e, id, name) => summary(store.update(id, { name: String(name).trim().slice(0, 120) || 'Scan' })));
+  ipcMain.handle('lib:rename', (_e, id, name) => {
+    const label = String(name).trim().slice(0, 120) || 'Scan';
+    renameCopy(store.get(id), label);
+    return summary(store.update(id, { name: label }));
+  });
   ipcMain.handle('lib:setText', (_e, id, text) => summary(store.update(id, { text: String(text) })));
   ipcMain.handle('lib:readText', (_e, id) => readText(id));
-  ipcMain.handle('lib:remove', (_e, id) => { store.remove(id); });
+  ipcMain.handle('lib:remove', (_e, id) => {
+    try { const s = store.get(id); if (s.exported && fs.existsSync(s.exported)) fs.rmSync(s.exported); } catch { /* already gone */ }
+    store.remove(id);
+  });
+  ipcMain.handle('lib:openScans', () => { fs.mkdirSync(scansDir(), { recursive: true }); return shell.openPath(scansDir()); });
   ipcMain.handle('lib:open', (_e, id) => shell.openPath(store.get(id).pdf));
 
   ipcMain.handle('export:build', async (_e, id, format) => (await buildExport(store.get(id), format, fs)).map((f) => ({ name: f.name, data: f.data })));
@@ -267,6 +299,7 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'));
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media');
   setupIpc();
+  for (const s of store.list()) if (!s.exported) exportCopy(s); // older scans get their copy once
   await startServer();
   createWindow();
   setupUpdates();
