@@ -16,6 +16,7 @@ const GLYPHS = {
   search: 'M4,10.5a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0M15.5,15.5l5,5',
   plus: 'M12,5v14M5,12h14',
   check: 'M5,12l5,5l9,-10',
+  gear: 'M9,12a3,3 0 1,0 6,0a3,3 0 1,0 -6,0M12,3v3M12,18v3M3,12h3M18,12h3M5.6,5.6l2.1,2.1M16.3,16.3l2.1,2.1M5.6,18.4l2.1,-2.1M16.3,7.7l2.1,-2.1',
 };
 function icon(name, size = 20) {
   const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -62,7 +63,7 @@ async function refreshScans() { state.scans = await window.qs.list(); }
 
 // ---- navigation -----------------------------------------------------------
 function renderNav() {
-  const items = [['library', 'Library', 'library'], ['scan', 'Scan', 'camera'], ['transfer', 'Transfer', 'transfer']];
+  const items = [['library', 'Library', 'library'], ['scan', 'Scan', 'camera'], ['transfer', 'Transfer', 'transfer'], ['settings', 'Settings', 'gear']];
   const nav = document.getElementById('nav');
   nav.replaceChildren(
     h('div', { class: 'brand' }, h('div', { class: 'logo' }, 'QS'), h('span', {}, 'QuickScan')),
@@ -80,6 +81,7 @@ async function go(view, extra = {}) {
   else if (view === 'scan') await viewScan(main);
   else if (view === 'review') viewReview(main);
   else if (view === 'transfer') await viewTransfer(main);
+  else if (view === 'settings') await viewSettings(main);
 }
 
 // ---- library --------------------------------------------------------------
@@ -397,6 +399,22 @@ function viewReview(main) {
 }
 
 // ---- transfer -------------------------------------------------------------
+async function viewSettings(main) {
+  const s = await window.qs.getSettings();
+  const select = h('select', { onchange: async (e) => { await window.qs.setSettings({ syncMode: e.target.value }); toast('Saved'); } },
+    h('option', { value: 'ask', selected: s.syncMode === 'ask' }, 'Ask me when new scans are waiting'),
+    h('option', { value: 'on', selected: s.syncMode === 'on' }, 'Transfer them automatically'),
+    h('option', { value: 'off', selected: s.syncMode === 'off' }, 'Never transfer automatically'));
+  main.append(
+    h('div', { class: 'header' }, h('div', {}, h('h1', {}, 'Settings'), h('div', { class: 'sub' }, 'Preferences for this computer'))),
+    h('div', { class: 'card list' },
+      h('h2', {}, 'New scans from your phone'),
+      h('div', { class: 'muted' }, 'When your phone is paired and on the same Wi-Fi, scans made since pairing can be copied to this computer automatically. The phone only sends while QuickScan is open on it.'),
+      select,
+      h('div', { class: 'muted' }, 'Files arrive in your Documents folder, under QuickScan, then Received.'),
+      h('div', {}, h('button', { class: 'btn small', onclick: () => window.qs.txOpenInbox() }, 'Open received folder'))));
+}
+
 async function viewTransfer(main) {
   state.tx = await window.qs.txInfo();
   const tx = state.tx;
@@ -462,6 +480,8 @@ window.qs.on('lib:changed', async () => {
   if (state.view === 'library' || state.view === 'detail') go(state.view);
 });
 window.qs.on('tx:event', (ev) => {
+  if (ev.type === 'settings') { if (state.view === 'settings') go('settings'); return; }
+  if (ev.type === 'received' && ev.item.sync) { if (state.view === 'transfer') go('transfer'); return; }
   if (ev.type === 'received') toast('Received ' + ev.item.name + ' from ' + ev.item.from);
   else if (ev.type === 'paired') toast(ev.name + ' is now paired');
   else if (ev.type === 'delivered') toast(ev.name + ' reached ' + ev.to);

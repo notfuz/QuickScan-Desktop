@@ -11,8 +11,27 @@ const { buildPdf, buildExport, clean } = require('./export');
 const { recognize } = require('./ocr');
 const { autoUpdater } = require('electron-updater');
 
+app.setAppUserModelId('app.quickscan.desktop');
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
+
+// ---- settings (kept in the user data folder) --------------------------------
+const SETTINGS_DEFAULTS = { syncMode: 'ask', askAfter: 0 };
+let settings = { ...SETTINGS_DEFAULTS };
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+function loadSettings() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
+    if (['on', 'off', 'ask'].includes(raw.syncMode)) settings.syncMode = raw.syncMode;
+    if (Number.isFinite(raw.askAfter)) settings.askAfter = raw.askAfter;
+  } catch { /* first run */ }
+}
+function saveSettings() {
+  try { fs.writeFileSync(settingsFile(), JSON.stringify(settings)); } catch { /* not fatal */ }
+}
+const HOURS = 60 * 60 * 1000;
+let asking = false;
+let syncBatch = { count: 0, timer: null };
 
 let win = null;
 let store, server;
@@ -76,6 +95,13 @@ function setupIpc() {
     return r.filePaths[0];
   });
 
+  ipcMain.handle('settings:get', () => ({ ...settings }));
+  ipcMain.handle('settings:set', (_e, patch) => {
+    if (patch && ['on', 'off', 'ask'].includes(patch.syncMode)) { settings.syncMode = patch.syncMode; settings.askAfter = 0; }
+    saveSettings();
+    return { ...settings };
+  });
+
   ipcMain.handle('tx:info', () => ({
     name: os.hostname(), port: server.port, hosts: require('./server').lanAddresses(),
     devices: server.devices.map((d) => ({ id: d.id, name: d.name, pairedAt: d.pairedAt, lastSeen: d.lastSeen })),
@@ -99,15 +125,48 @@ function setupIpc() {
   ipcMain.handle('tx:openFile', (_e, file) => { if (file.startsWith(server.inboxDir)) return shell.openPath(file); });
 }
 
+async function askAboutSync(device, pending) {
+  if (settings.syncMode !== 'ask' || pending < 1 || asking || Date.now() < settings.askAfter) return;
+  asking = true;
+  try {
+    const options = {
+      type: 'question', title: 'QuickScan', buttons: ['Yes, transfer automatically', 'Later', 'No thanks'], defaultId: 0, cancelId: 1,
+      message: `${device} has ${pending} new ${pending === 1 ? 'scan' : 'scans'} that ${pending === 1 ? 'is' : 'are'} not on this computer yet.`,
+      detail: 'Transfer new scans from your phone to this computer automatically whenever they are on the same Wi-Fi? You can change this any time in Settings.',
+      checkboxLabel: "Don't ask me again", checkboxChecked: false, noLink: true,
+    };
+    const r = win && !win.isDestroyed() ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+    if (r.response === 0) settings.syncMode = 'on';
+    else if (r.checkboxChecked) settings.syncMode = 'off';
+    else settings.askAfter = Date.now() + (r.response === 1 ? 3 : 24) * HOURS;
+    saveSettings();
+    send('tx:event', { type: 'settings' });
+  } finally {
+    asking = false;
+  }
+}
+
 async function startServer() {
   server = new TransferServer({
     dataDir: path.join(app.getPath('userData'), 'transfer'),
     inboxDir: path.join(app.getPath('documents'), 'QuickScan', 'Received'),
     pcName: os.hostname(),
   });
+  server.syncMode = () => settings.syncMode;
+  server.on('sync-status', ({ device, pending }) => askAboutSync(device, pending));
   server.on('received', (item) => {
     inbox.unshift(item);
     send('tx:event', { type: 'received', item });
+    if (item.sync) {
+      // One notification for a whole batch of caught-up scans, not one per file.
+      syncBatch.count++;
+      clearTimeout(syncBatch.timer);
+      syncBatch.timer = setTimeout(() => {
+        const n = syncBatch.count; syncBatch.count = 0;
+        if (Notification.isSupported()) new Notification({ title: 'QuickScan', body: `${n} new ${n === 1 ? 'scan' : 'scans'} received from ${item.from}` }).show();
+      }, 2500);
+      return;
+    }
     if (Notification.isSupported()) new Notification({ title: 'File received', body: `${item.name} from ${item.from}` }).show();
   });
   server.on('delivered', (i) => send('tx:event', { type: 'delivered', ...i }));
@@ -148,6 +207,7 @@ function setupUpdates() {
 
 app.whenReady().then(async () => {
   if (!gotLock) return;
+  loadSettings();
   store = new Store(path.join(app.getPath('userData'), 'library'));
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'));
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media');

@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('qs', {
   txInfo: call('tx:info'), txPairing: call('tx:pairing'), txRemoveDevice: call('tx:removeDevice'),
   txQueueScan: call('tx:queueScan'), txPickFiles: call('tx:pickFiles'), txQueuePaths: call('tx:queuePaths'),
   txRemoveQueued: call('tx:removeQueued'), txOpenInbox: call('tx:openInbox'), txShow: call('tx:show'), txOpenFile: call('tx:openFile'),
+  getSettings: call('settings:get'), setSettings: call('settings:set'),
   pathFor: (file) => webUtils.getPathForFile(file),
   on: (channel, fn) => {
     if (!['lib:changed', 'tx:event', 'toast'].includes(channel)) return;

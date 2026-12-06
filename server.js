@@ -55,6 +55,7 @@ class TransferServer extends EventEmitter {
     this.pairing = null;
     this.wrongCodes = 0;
     this.server = null;
+    this.syncMode = null; // set by the app: (device, pending) => 'on' | 'off' | 'ask'
     this.port = PORT;
     fs.mkdirSync(inboxDir, { recursive: true });
   }
@@ -190,6 +191,15 @@ class TransferServer extends EventEmitter {
 
     if (route === 'GET /api/ping') return this._json(res, 200, { ok: true, name: this.pcName });
 
+    if (route === 'POST /api/sync') {
+      let body;
+      try { body = JSON.parse(await this._readBody(req)); } catch { return this._json(res, 400, { error: 'bad request' }); }
+      const pending = Math.max(0, Math.min(100000, parseInt(body.pending, 10) || 0));
+      const mode = this.syncMode ? this.syncMode(device, pending) : 'ask';
+      this.emit('sync-status', { device: device.name, pending, mode });
+      return this._json(res, 200, { mode });
+    }
+
     if (route === 'POST /api/upload') {
       const name = safeName(url.searchParams.get('name'));
       const target = uniquePath(this.inboxDir, name);
@@ -211,7 +221,7 @@ class TransferServer extends EventEmitter {
         throw e;
       }
       fs.renameSync(partial, target);
-      const item = { name: path.basename(target), path: target, size, from: device.name, at: Date.now() };
+      const item = { name: path.basename(target), path: target, size, from: device.name, at: Date.now(), sync: url.searchParams.get('sync') === '1' };
       this.emit('received', item);
       return this._json(res, 200, { ok: true, saved: item.name });
     }

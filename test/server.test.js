@@ -117,6 +117,27 @@ const json = (r) => JSON.parse(r.body.toString());
   await again.stop();
 
   assert.deepEqual(events.map((e) => e[0]), ['received', 'received', 'received', 'received', 'delivered']);
+  // catch-up sync: status reports the mode and uploads can be flagged
+  const sy = new TransferServer({ dataDir: path.join(tmp, 'd4'), inboxDir: path.join(tmp, 'i4'), pcName: 'SYNC' });
+  const sp = await sy.start(48100);
+  const code = sy.newPairing().code;
+  const tok = json(await call(sp, 'POST', '/api/pair', { body: JSON.stringify({ code, device: 'Phone' }) })).token;
+  const sauth = { Authorization: 'Bearer ' + tok };
+  assert.equal((await call(sp, 'POST', '/api/sync', { body: '{"pending":3}' })).status, 401);
+  assert.equal(json(await call(sp, 'POST', '/api/sync', { headers: sauth, body: '{"pending":3}' })).mode, 'ask');
+  sy.syncMode = () => 'on';
+  const seen = [];
+  sy.on('sync-status', (e) => seen.push(e.pending));
+  assert.equal(json(await call(sp, 'POST', '/api/sync', { headers: sauth, body: '{"pending":"7"}' })).mode, 'on');
+  assert.equal((await call(sp, 'POST', '/api/sync', { headers: sauth, body: 'nope' })).status, 400);
+  assert.deepEqual(seen, [7]);
+  const flags = [];
+  sy.on('received', (i) => flags.push(i.sync));
+  await call(sp, 'POST', '/api/upload?name=a.pdf&sync=1', { headers: sauth, body: 'x' });
+  await call(sp, 'POST', '/api/upload?name=b.pdf', { headers: sauth, body: 'x' });
+  assert.deepEqual(flags, [true, false]);
+  await sy.stop();
+
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('server tests passed');
 })().catch((e) => { console.error('FAILED', e); process.exit(1); });
