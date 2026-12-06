@@ -65,6 +65,11 @@ Both devices must be on the same network. Nothing is sent to the internet.
 1. Open the [latest release](../../releases/latest).
 2. Download `QuickScan-Setup-x.y.z.exe` and run it.
 3. Windows SmartScreen may warn about an unknown publisher because the installer is not code signed. Choose **More info**, then **Run anyway**.
+4. The installer asks whether to install for **only me** or **anyone using this computer**. Only me needs no administrator permission and installs to `%LOCALAPPDATA%\Programs\QuickScan`. Anyone using this computer asks for administrator permission and installs to `C:\Program Files\QuickScan`. You can pick another folder either way.
+
+**Updates.** QuickScan checks GitHub Releases when it starts and every few hours. New versions download in the background and install when you accept the prompt or close the app.
+
+**Uninstalling.** Use **Settings, Apps, Installed apps, QuickScan, Uninstall**, or run `Uninstall QuickScan.exe` from the install folder. Your scans in the app data folder are kept.
 
 Requires 64-bit Windows 10 or newer. If the camera does not start, open **Settings, Privacy and security, Camera** and allow desktop apps to use it.
 

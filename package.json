@@ -17,7 +17,8 @@
     "jszip": "3.10.1",
     "pdf-lib": "1.17.1",
     "qrcode": "1.5.4",
-    "tesseract.js": "5.1.1"
+    "tesseract.js": "5.1.1",
+    "electron-updater": "6.3.9"
   },
   "devDependencies": {
     "electron": "33.2.1",
@@ -43,14 +44,34 @@
     ],
     "win": {
       "target": [
-        "nsis"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
       "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
       "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "QuickScan",
+      "uninstallDisplayName": "QuickScan",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true,
       "artifactName": "QuickScan-Setup-${version}.exe"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "notfuz",
+        "repo": "QuickScan-Desktop"
+      }
+    ]
   }
 }

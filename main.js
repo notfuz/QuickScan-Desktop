@@ -9,8 +9,10 @@ const { TransferServer } = require('./server');
 const { Store } = require('./store');
 const { buildPdf, buildExport, clean } = require('./export');
 const { recognize } = require('./ocr');
+const { autoUpdater } = require('electron-updater');
 
-if (!app.requestSingleInstanceLock()) app.quit();
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) app.quit();
 
 let win = null;
 let store, server;
@@ -126,13 +128,33 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
 
+function setupUpdates() {
+  if (!app.isPackaged) return;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('error', () => {});
+  autoUpdater.on('update-downloaded', (info) => {
+    dialog.showMessageBox(win, {
+      type: 'info', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1,
+      title: 'QuickScan update',
+      message: `QuickScan ${info.version} is ready to install.`,
+      detail: 'Restart now to update, or it will install the next time you close the app.',
+    }).then((r) => { if (r.response === 0) autoUpdater.quitAndInstall(); });
+  });
+  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  check();
+  setInterval(check, 6 * 60 * 60 * 1000);
+}
+
 app.whenReady().then(async () => {
+  if (!gotLock) return;
   store = new Store(path.join(app.getPath('userData'), 'library'));
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'));
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media');
   setupIpc();
   await startServer();
   createWindow();
+  setupUpdates();
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 });
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
