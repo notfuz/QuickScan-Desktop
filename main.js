@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, session, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, session, Notification, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -16,7 +16,7 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
 
 // ---- settings (kept in the user data folder) --------------------------------
-const SETTINGS_DEFAULTS = { syncMode: 'ask', askAfter: 0 };
+const SETTINGS_DEFAULTS = { syncMode: 'ask', askAfter: 0, autoUpdate: true };
 let settings = { ...SETTINGS_DEFAULTS };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 function loadSettings() {
@@ -24,6 +24,7 @@ function loadSettings() {
     const raw = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
     if (['on', 'off', 'ask'].includes(raw.syncMode)) settings.syncMode = raw.syncMode;
     if (Number.isFinite(raw.askAfter)) settings.askAfter = raw.askAfter;
+    if (typeof raw.autoUpdate === 'boolean') settings.autoUpdate = raw.autoUpdate;
   } catch { /* first run */ }
 }
 function saveSettings() {
@@ -95,11 +96,41 @@ function setupIpc() {
     return r.filePaths[0];
   });
 
+  ipcMain.handle('update:get', () => pendingUpdate);
+  ipcMain.handle('update:start', () => startUpdate());
   ipcMain.handle('settings:get', () => ({ ...settings }));
   ipcMain.handle('settings:set', (_e, patch) => {
     if (patch && ['on', 'off', 'ask'].includes(patch.syncMode)) { settings.syncMode = patch.syncMode; settings.askAfter = 0; }
+    if (patch && typeof patch.autoUpdate === 'boolean') { settings.autoUpdate = patch.autoUpdate; autoUpdater.autoDownload = settings.autoUpdate; if (settings.autoUpdate && pendingUpdate) startUpdate(); }
     saveSettings();
     return { ...settings };
+  });
+
+  ipcMain.handle('received:list', () => {
+    const dir = server.inboxDir;
+    try {
+      return fs.readdirSync(dir).filter((n) => !n.endsWith('.part')).map((name) => {
+        const full = path.join(dir, name);
+        const st = fs.statSync(full);
+        return st.isFile() ? { name, path: full, size: st.size, at: st.mtimeMs, image: /\.(jpe?g|png|webp|gif)$/i.test(name) ? pathToFileURL(full).href : null } : null;
+      }).filter(Boolean).sort((x, y) => y.at - x.at);
+    } catch { return []; }
+  });
+  const dragIcon = () => nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')).resize({ width: 48, height: 48 });
+  // Dragging out of the window: a copy named after the scan, so mail apps attach "Receipt.pdf" and not "scan.pdf".
+  ipcMain.on('drag:scan', (e, id) => {
+    try {
+      const s = store.get(id);
+      const dir = path.join(app.getPath('temp'), 'QuickScan-drag');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, (clean(s.name) || 'Scan') + '.pdf');
+      fs.copyFileSync(s.pdf, file);
+      e.sender.startDrag({ file, icon: dragIcon() });
+    } catch { /* nothing to drag */ }
+  });
+  ipcMain.on('drag:received', (e, name) => {
+    const file = path.join(server.inboxDir, path.basename(String(name)));
+    if (fs.existsSync(file)) e.sender.startDrag({ file, icon: dragIcon() });
   });
 
   ipcMain.handle('tx:info', () => ({
@@ -157,6 +188,7 @@ async function startServer() {
   server.on('received', (item) => {
     inbox.unshift(item);
     send('tx:event', { type: 'received', item });
+    send('lib:changed');
     if (item.sync) {
       // One notification for a whole batch of caught-up scans, not one per file.
       syncBatch.count++;
@@ -187,18 +219,41 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
 
+let pendingUpdate = null;   // { version, downloaded }
+let updating = false;
+function installNow() {
+  // Silent: the installed app updates in place, with no setup wizard, then starts again.
+  autoUpdater.quitAndInstall(true, true);
+}
+function startUpdate() {
+  if (!pendingUpdate || updating) return;
+  if (pendingUpdate.downloaded) return installNow();
+  updating = true;
+  send('update:state', { ...pendingUpdate, downloading: true });
+  autoUpdater.downloadUpdate().catch(() => { updating = false; send('update:state', { ...pendingUpdate, error: true }); });
+}
 function setupUpdates() {
   if (!app.isPackaged) return;
-  autoUpdater.autoDownload = true;
+  autoUpdater.autoDownload = settings.autoUpdate;
   autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoRunAppAfterInstall = true;
   autoUpdater.on('error', () => {});
+  autoUpdater.on('update-available', (info) => {
+    pendingUpdate = { version: info.version, downloaded: false };
+    send('update:state', { ...pendingUpdate, downloading: settings.autoUpdate });
+  });
+  autoUpdater.on('download-progress', (p) => send('update:state', { ...pendingUpdate, downloading: true, percent: Math.round(p.percent) }));
   autoUpdater.on('update-downloaded', (info) => {
+    updating = false;
+    pendingUpdate = { version: info.version, downloaded: true };
+    send('update:state', { ...pendingUpdate });
+    if (!settings.autoUpdate) return installNow(); // they pressed the update button
     dialog.showMessageBox(win, {
       type: 'info', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1,
       title: 'QuickScan update',
       message: `QuickScan ${info.version} is ready to install.`,
-      detail: 'Restart now to update, or it will install the next time you close the app.',
-    }).then((r) => { if (r.response === 0) autoUpdater.quitAndInstall(); });
+      detail: 'Restart now to update. It installs in the background, or on the next time you close the app.',
+    }).then((r) => { if (r.response === 0) installNow(); });
   });
   const check = () => autoUpdater.checkForUpdates().catch(() => {});
   check();

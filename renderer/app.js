@@ -16,6 +16,7 @@ const GLYPHS = {
   search: 'M4,10.5a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0M15.5,15.5l5,5',
   plus: 'M12,5v14M5,12h14',
   check: 'M5,12l5,5l9,-10',
+  down: 'M12,4v11M7,11l5,5l5,-5M5,20h14',
   gear: 'M9,12a3,3 0 1,0 6,0a3,3 0 1,0 -6,0M12,3v3M12,18v3M3,12h3M18,12h3M5.6,5.6l2.1,2.1M16.3,16.3l2.1,2.1M5.6,18.4l2.1,-2.1M16.3,7.7l2.1,-2.1',
 };
 function icon(name, size = 20) {
@@ -68,8 +69,15 @@ function renderNav() {
   nav.replaceChildren(
     h('div', { class: 'brand' }, h('div', { class: 'logo' }, 'QS'), h('span', {}, 'QuickScan')),
     ...items.map(([id, label, glyph]) => h('button', { class: 'nav-item' + (state.view === id || (id === 'library' && state.view === 'detail') || (id === 'scan' && state.view === 'review') ? ' active' : ''), onclick: () => go(id) }, icon(glyph), h('span', {}, label))),
+    updateButton(),
     h('div', { class: 'nav-foot' }, 'No ads. No accounts.'),
   );
+}
+function updateButton() {
+  const u = state.update;
+  if (!u || (state.autoUpdate && !u.downloaded)) return null;
+  const label = u.error ? 'Update failed. Try again' : u.downloading ? 'Downloading' + (u.percent != null ? ' ' + u.percent + '%' : '...') : 'Update to ' + u.version;
+  return h('button', { class: 'update-btn', title: 'QuickScan ' + u.version + ' is available', disabled: u.downloading && !u.error, onclick: () => window.qs.startUpdate() }, icon('down'), h('span', {}, label));
 }
 async function go(view, extra = {}) {
   stopCamera();
@@ -88,10 +96,11 @@ async function go(view, extra = {}) {
 async function viewLibrary(main) {
   await refreshScans();
   const grid = h('div', { class: 'grid' });
+  const received = h('div', {});
   const fill = () => {
     const q = state.query.toLowerCase();
     const shown = state.scans.filter((s) => !q || s.name.toLowerCase().includes(q) || s.text.toLowerCase().includes(q));
-    grid.replaceChildren(...shown.map((s) => h('button', { class: 'doc', onclick: () => go('detail', { detailId: s.id, detailTab: 'pages' }) },
+    grid.replaceChildren(...shown.map((s) => h('div', { class: 'doc', tabindex: '0', draggable: 'true', title: 'Click to open. Drag into an email or folder to copy it.', ondragstart: (e) => { e.preventDefault(); window.qs.dragScan(s.id); }, onclick: () => go('detail', { detailId: s.id, detailTab: 'pages' }) },
       h('img', { class: 'thumb', src: fileUrl(s.urls[0]), alt: '' }),
       h('div', { class: 'meta' }, h('div', { class: 'name' }, s.name), h('div', { class: 'muted' }, fmtDate(s.created) + ' · ' + s.pages + (s.pages === 1 ? ' page' : ' pages'))))));
     if (!shown.length) grid.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' }, state.scans.length ? 'No matches.' : 'Your scans will appear here. Choose Scan to use a webcam, or import images.'));
@@ -100,8 +109,18 @@ async function viewLibrary(main) {
   main.append(
     h('div', { class: 'header' }, h('div', {}, h('h1', {}, 'Library'), h('div', { class: 'sub' }, state.scans.length + (state.scans.length === 1 ? ' document' : ' documents'))), h('div', { class: 'grow' }), search,
       h('button', { class: 'btn light', onclick: () => go('scan') }, icon('plus'), 'New scan')),
-    h('div', { class: 'page' }, grid));
+    h('div', { class: 'page' }, grid, received));
   fill();
+  const files = await window.qs.listReceived();
+  if (files.length) {
+    received.append(
+      h('h2', { style: 'margin:22px 0 10px' }, 'Received from phone'),
+      h('div', { class: 'list' }, files.map((f) => h('div', { class: 'item', draggable: 'true', title: 'Drag into an email or folder to copy it.', ondragstart: (e) => { e.preventDefault(); window.qs.dragReceived(f.name); } },
+        f.image ? h('img', { src: f.image, alt: '', style: 'width:40px;height:40px;object-fit:cover;border-radius:8px' }) : icon('library', 28),
+        h('div', { class: 'grow' }, h('div', { class: 'name' }, f.name), h('div', { class: 'muted' }, fmtDate(f.at) + ' · ' + fmtSize(f.size))),
+        h('button', { class: 'btn small', onclick: () => window.qs.txOpenFile(f.path) }, 'Open'),
+        h('button', { class: 'btn small', onclick: () => window.qs.txShow(f.path) }, 'Show in folder')))));
+  }
 }
 
 // ---- detail ---------------------------------------------------------------
@@ -145,6 +164,7 @@ function viewDetail(main) {
         h('div', {}, h('button', { class: 'btn', onclick: exportMenu }, icon('share'), 'Export'), menuHost),
         h('button', { class: 'btn', onclick: async () => { await window.qs.txQueueScan(scan.id); toast('Ready for your phone. Open QuickScan on the phone to receive it.'); } }, icon('phone'), 'Send to phone'),
         h('button', { class: 'btn', onclick: () => window.qs.openPdf(scan.id) }, icon('library'), 'Open PDF'),
+        h('div', { class: 'dragchip', draggable: 'true', title: 'Drag into an email, chat or folder', ondragstart: (e) => { e.preventDefault(); window.qs.dragScan(scan.id); } }, icon('share'), 'Drag out to attach'),
         h('button', { class: 'btn danger', onclick: async () => { if (confirm('Delete "' + scan.name + '"?')) { await window.qs.remove(scan.id); go('library'); } } }, icon('trash'), 'Delete')))));
 }
 async function toPng(file) {
@@ -412,7 +432,13 @@ async function viewSettings(main) {
       h('div', { class: 'muted' }, 'When your phone is paired and on the same Wi-Fi, scans made since pairing can be copied to this computer automatically. The phone only sends while QuickScan is open on it.'),
       select,
       h('div', { class: 'muted' }, 'Files arrive in your Documents folder, under QuickScan, then Received.'),
-      h('div', {}, h('button', { class: 'btn small', onclick: () => window.qs.txOpenInbox() }, 'Open received folder'))));
+      h('div', {}, h('button', { class: 'btn small', onclick: () => window.qs.txOpenInbox() }, 'Open received folder'))),
+    h('div', { class: 'card list', style: 'margin-top:14px' },
+      h('h2', {}, 'Updates'),
+      h('label', { style: 'display:flex;gap:10px;align-items:center;cursor:pointer' },
+        h('input', { type: 'checkbox', checked: s.autoUpdate, onchange: async (e) => { const next = await window.qs.setSettings({ autoUpdate: e.target.checked }); state.autoUpdate = next.autoUpdate; renderNav(); toast(next.autoUpdate ? 'Updates will download automatically' : 'You will see an update button when a new version is out'); } }),
+        'Download and install updates automatically'),
+      h('div', { class: 'muted' }, 'When this is off, an Update button appears at the bottom of the sidebar instead. Updates install in place without the setup wizard.')));
 }
 
 async function viewTransfer(main) {
@@ -471,10 +497,13 @@ async function viewTransfer(main) {
 }
 
 // ---- start ----------------------------------------------------------------
+state.autoUpdate = true;
+window.qs.getSettings().then((s) => { state.autoUpdate = s.autoUpdate; return window.qs.getUpdate(); }).then((u) => { if (u) { state.update = u; renderNav(); } }).catch(() => {});
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && state.view === 'scan' && !['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(document.activeElement.tagName)) { e.preventDefault(); capture(); }
 });
 window.qs.on('toast', toast);
+window.qs.on('update:state', (u) => { state.update = u; renderNav(); });
 window.qs.on('lib:changed', async () => {
   await refreshScans();
   if (state.view === 'library' || state.view === 'detail') go(state.view);

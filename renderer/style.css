@@ -78,3 +78,10 @@ h2 { margin: 0 0 6px; font-size: 17px; }
 #toast.show { opacity: 1; transform: translateX(-50%); }
 svg.i { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 @media (max-width: 1000px) { .split, .review { grid-template-columns: 1fr; } #app { grid-template-columns: 70px 1fr; } .nav-item span, .brand span, .nav-foot { display: none; } }
+
+.update-btn { display: flex; align-items: center; gap: 10px; margin-top: auto; padding: 10px 12px; border-radius: 12px; border: 0; background: var(--primary); color: #fff; font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.update-btn:disabled { opacity: .75; cursor: default; }
+.update-btn + .nav-foot { margin-top: 0; }
+.dragchip { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1.5px dashed var(--border); border-radius: 12px; color: var(--muted); font-weight: 600; cursor: grab; }
+.dragchip:hover { color: var(--primary); border-color: var(--primary); }
+.item[draggable=true] { cursor: grab; }
