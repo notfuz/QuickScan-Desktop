@@ -1,7 +1,7 @@
 {
   "name": "quickscan-desktop",
   "productName": "QuickScan",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "QuickScan for desktop: webcam scanning and file transfer with your phone",
   "main": "main.js",
   "author": "notfuz",
