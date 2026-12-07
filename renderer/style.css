@@ -86,3 +86,44 @@ svg.i { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: rou
 .dragchip { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1.5px dashed var(--border); border-radius: 12px; color: var(--muted); font-weight: 600; cursor: grab; }
 .dragchip:hover { color: var(--primary); border-color: var(--primary); }
 .item[draggable=true] { cursor: grab; }
+
+/* ---------- Night theme: dark, flat and bold ---------- */
+:root[data-theme="night"] {
+  color-scheme: dark;
+  --brand-a: #8f82ff; --brand-b: #2bd4a8; --brand: #8f82ff;
+  --bg: #0a0a0f; --surface: #12121a; --surface2: #1b1b27; --text: #ecebf5; --muted: #a3a1b8;
+  --primary: #2bd4a8; --primary-soft: #11231f; --border: #2b2b3d; --danger: #ff8a7a; --ok: #2bd4a8;
+}
+:root[data-theme="night"] body, :root[data-theme="night"] html { font-family: "Segoe UI", system-ui, sans-serif; }
+:root[data-theme="night"] h1, :root[data-theme="night"] h2, :root[data-theme="night"] .brand, :root[data-theme="night"] .nav-item, :root[data-theme="night"] .btn, :root[data-theme="night"] .pill button, :root[data-theme="night"] .chip { font-family: "Cascadia Mono", Consolas, "Courier New", monospace; }
+:root[data-theme="night"] #nav { background: #07070b; border-right: 2px solid var(--border); }
+:root[data-theme="night"] .logo { border-radius: 6px; }
+:root[data-theme="night"] .nav-item { border-radius: 0; border-left: 3px solid transparent; font-weight: 500; font-size: 14px; }
+:root[data-theme="night"] .nav-item.active { background: var(--primary-soft); color: var(--primary); border-left-color: var(--primary); }
+:root[data-theme="night"] .header { background: transparent; color: var(--text); border-radius: 0; border-bottom: 2px solid var(--border); padding: 20px 28px; }
+:root[data-theme="night"] .header h1 { font-size: 28px; letter-spacing: -0.03em; }
+:root[data-theme="night"] .header h1::before { content: "# "; color: var(--brand-a); }
+:root[data-theme="night"] .header .sub { color: var(--muted); opacity: 1; }
+:root[data-theme="night"] .header input[type=search] { background: var(--surface); border: 2px solid var(--border); border-radius: 0; }
+:root[data-theme="night"] input[type=text], :root[data-theme="night"] input[type=search], :root[data-theme="night"] select, :root[data-theme="night"] textarea { border-radius: 0; border-width: 2px; }
+:root[data-theme="night"] .btn { border-radius: 0; background: var(--surface); border: 2px solid var(--text); box-shadow: 3px 3px 0 var(--border); font-weight: 700; }
+:root[data-theme="night"] .btn:hover { filter: none; transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--border); }
+:root[data-theme="night"] .btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--border); }
+:root[data-theme="night"] .btn:disabled { box-shadow: none; }
+:root[data-theme="night"] .btn.primary { background: var(--brand-a); color: #0a0a0f; border-color: var(--brand-a); box-shadow: 3px 3px 0 var(--brand-b); }
+:root[data-theme="night"] .btn.light { background: var(--surface); color: var(--text); border-color: var(--text); }
+:root[data-theme="night"] .btn.danger { color: var(--danger); border-color: var(--danger); }
+:root[data-theme="night"] .chip { border-radius: 0; border-width: 2px; }
+:root[data-theme="night"] .pill { border-radius: 0; background: var(--surface); border: 2px solid var(--border); }
+:root[data-theme="night"] .pill button { border-radius: 0; font-weight: 500; }
+:root[data-theme="night"] .pill button.on { background: var(--brand-a); color: #0a0a0f; }
+:root[data-theme="night"] .card, :root[data-theme="night"] .doc, :root[data-theme="night"] .item, :root[data-theme="night"] .menu { border-radius: 0; border-width: 2px; }
+:root[data-theme="night"] .doc:hover { box-shadow: 5px 5px 0 var(--border); }
+:root[data-theme="night"] .review .pane, :root[data-theme="night"] .stage-wrap, :root[data-theme="night"] .drop { border-radius: 0; }
+:root[data-theme="night"] .shutter { border-color: var(--brand-a); }
+:root[data-theme="night"] .shutter::after { background: var(--brand-a); }
+:root[data-theme="night"] .code { color: var(--brand-b); }
+:root[data-theme="night"] .update-btn { border-radius: 0; background: var(--brand-a); color: #0a0a0f; }
+:root[data-theme="night"] #toast { border-radius: 0; border: 2px solid var(--border); }
+
+#main > .card { margin: 16px 28px 0; max-width: 760px; }

@@ -52,6 +52,11 @@ const fileUrl = (u) => u;
 
 // ---- state ----------------------------------------------------------------
 const MODES = [['single', 'Single'], ['batch', 'Batch'], ['id', 'ID Cards'], ['text', 'Extract Text']];
+// Appearance: 'classic' (the original light look that follows Windows dark mode) or 'night'.
+const THEMES = [['classic', 'Classic'], ['night', 'Night']];
+const loadTheme = () => { try { const t = localStorage.getItem('qs.theme'); return THEMES.some(([id]) => id === t) ? t : 'classic'; } catch { return 'classic'; } };
+const applyTheme = (t) => { document.documentElement.dataset.theme = t; };
+applyTheme(loadTheme());
 const state = {
   view: 'library', scans: [], query: '', detailId: null, detailTab: 'pages',
   orient: localStorage.getItem('qs.orient') === 'landscape' ? 'landscape' : 'portrait',
@@ -461,6 +466,11 @@ async function viewSettings(main) {
       select,
       h('div', { class: 'muted' }, 'Received files go to Documents, QuickScan, Received. Your scans are also saved as PDFs in Documents, QuickScan, Scans.'),
       h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => window.qs.txOpenInbox() }, 'Open received folder'), h('button', { class: 'btn small', onclick: () => window.qs.openScans() }, 'Open scans folder'))),
+    h('div', { class: 'card list', style: 'margin-top:14px' },
+      h('h2', {}, 'Appearance'),
+      h('div', { class: 'muted' }, 'Classic is the original look and follows Windows dark mode. Night is always dark, with flat, bold styling.'),
+      h('select', { onchange: (e) => { try { localStorage.setItem('qs.theme', e.target.value); } catch { /* storage blocked */ } applyTheme(e.target.value); toast('Theme changed'); } },
+        THEMES.map(([id, label]) => h('option', { value: id, selected: loadTheme() === id }, label)))),
     h('div', { class: 'card list', style: 'margin-top:14px' },
       h('h2', {}, 'Updates'),
       h('label', { style: 'display:flex;gap:10px;align-items:center;cursor:pointer' },
