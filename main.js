@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, session, Notification, nativeImage, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, session, Notification, nativeImage, nativeTheme, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -11,7 +11,10 @@ const { buildPdf, buildExport, clean } = require('./export');
 const { recognize } = require('./ocr');
 const { autoUpdater } = require('electron-updater');
 
-app.setAppUserModelId('app.quickscan.desktop');
+if (process.platform === 'win32') app.setAppUserModelId('app.quickscan.desktop');
+// AppImages cannot use Chromium's helper sandbox on some Linux systems (newer Ubuntu blocks it). QuickScan only ever
+// loads its own local pages, so it runs without that helper there. The page itself is still sandboxed.
+if (process.platform === 'linux' && process.env.APPIMAGE) app.commandLine.appendSwitch('no-sandbox');
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
 
@@ -153,7 +156,8 @@ function setupIpc() {
 
   ipcMain.handle('update:get', () => pendingUpdate);
   ipcMain.handle('update:start', () => startUpdate());
-  ipcMain.handle('settings:get', () => ({ ...settings }));
+  ipcMain.handle('settings:get', () => publicSettings());
+  ipcMain.handle('camera:ask', () => (process.platform === 'darwin' ? systemPreferences.askForMediaAccess('camera') : true));
   ipcMain.handle('settings:set', (_e, patch) => {
     if (patch && ['on', 'off', 'ask'].includes(patch.syncMode)) { settings.syncMode = patch.syncMode; settings.askAfter = 0; }
     if (patch && typeof patch.autoUpdate === 'boolean') { settings.autoUpdate = patch.autoUpdate; autoUpdater.autoDownload = settings.autoUpdate; if (settings.autoUpdate && pendingUpdate) startUpdate(); }
@@ -166,7 +170,7 @@ function setupIpc() {
     if (patch && patch.themeChosen === true) settings.themeChosen = true;
     if (patch && typeof patch.legacyHttp === 'boolean') { settings.legacyHttp = patch.legacyHttp; server.setAllowLegacy(settings.legacyHttp); }
     saveSettings();
-    return { ...settings };
+    return publicSettings();
   });
 
   ipcMain.handle('received:list', () => {
@@ -284,6 +288,27 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
 
+// Windows and AppImage builds can replace themselves. Everything else (macOS builds are unsigned, .deb has no updater)
+// just learns that a newer release exists and opens its download page.
+const canSelfUpdate = process.platform === 'win32' || (process.platform === 'linux' && !!process.env.APPIMAGE);
+const RELEASES_PAGE = 'https://github.com/notfuz/QuickScan-Desktop/releases/latest';
+const publicSettings = () => ({ ...settings, selfUpdate: canSelfUpdate });
+function isNewer(latest, current) {
+  const a = String(latest).split('.').map(Number), b = String(current).split('.').map(Number);
+  if (a.some(Number.isNaN) || b.some(Number.isNaN)) return false;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) { const x = a[i] || 0, y = b[i] || 0; if (x !== y) return x > y; }
+  return false;
+}
+async function checkReleasePage() {
+  try {
+    const r = await fetch('https://api.github.com/repos/notfuz/QuickScan-Desktop/releases/latest', { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'QuickScan' }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return;
+    const j = await r.json();
+    const v = String(j.tag_name || '').replace(/^v/, '');
+    if (!j.draft && !j.prerelease && isNewer(v, app.getVersion())) { pendingUpdate = { version: v, downloaded: false }; send('update:state', { ...pendingUpdate }); }
+  } catch { /* offline or rate limited: try again later */ }
+}
+
 let pendingUpdate = null;   // { version, downloaded }
 let updating = false;
 function installNow() {
@@ -291,6 +316,7 @@ function installNow() {
   autoUpdater.quitAndInstall(true, true);
 }
 function startUpdate() {
+  if (!canSelfUpdate) { shell.openExternal(RELEASES_PAGE); return; }
   if (!pendingUpdate || updating) return;
   if (pendingUpdate.downloaded) return installNow();
   updating = true;
@@ -299,6 +325,7 @@ function startUpdate() {
 }
 function setupUpdates() {
   if (!app.isPackaged) return;
+  if (!canSelfUpdate) { checkReleasePage(); setInterval(checkReleasePage, 6 * 60 * 60 * 1000); return; }
   autoUpdater.autoDownload = settings.autoUpdate;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.autoRunAppAfterInstall = true;
@@ -335,4 +362,5 @@ app.whenReady().then(async () => {
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 });
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.on('window-all-closed', () => { if (server) server.stop(); app.quit(); });
+// On macOS closing the window leaves the app running (phones can still send); everywhere else it quits.
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') { if (server) server.stop(); app.quit(); } });

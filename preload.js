@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('qs', {
   txRemoveQueued: call('tx:removeQueued'), txOpenInbox: call('tx:openInbox'), txShow: call('tx:show'), txOpenFile: call('tx:openFile'),
   openScans: call('lib:openScans'), listReceived: call('received:list'), getUpdate: call('update:get'), startUpdate: call('update:start'),
   dragScan: (id) => ipcRenderer.send('drag:scan', id), dragReceived: (name) => ipcRenderer.send('drag:received', name),
-  getSettings: call('settings:get'), setSettings: call('settings:set'),
+  askCamera: call('camera:ask'), getSettings: call('settings:get'), setSettings: call('settings:set'),
   pathFor: (file) => webUtils.getPathForFile(file),
   on: (channel, fn) => {
     if (!['lib:changed', 'tx:event', 'toast', 'update:state'].includes(channel)) return;

@@ -1,4 +1,4 @@
-name: Build Windows app
+name: Build desktop apps
 on:
   push:
     branches: ["**"]
@@ -10,7 +10,32 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+            args: --win
+            files: |
+              dist/QuickScan-Setup-*.exe
+              dist/QuickScan-Setup-*.exe.blockmap
+              dist/latest.yml
+          - os: ubuntu-latest
+            name: Linux
+            args: --linux AppImage deb
+            files: |
+              dist/QuickScan-*-linux-*.AppImage
+              dist/QuickScan-*-linux-*.deb
+              dist/latest-linux.yml
+          - os: macos-latest
+            name: macOS
+            args: --mac
+            files: |
+              dist/QuickScan-*-mac-*.dmg
+              dist/QuickScan-*-mac-*.zip
+              dist/QuickScan-*-mac-*.blockmap
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -22,19 +47,32 @@ jobs:
         if: github.ref_type == 'tag'
         shell: bash
         run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
-      - run: npm test
-      - name: Build installer
-        run: npx electron-builder --win --publish never
+      - name: Test
+        shell: bash
+        continue-on-error: ${{ matrix.name != 'Windows' }}
+        run: npm test
+      - name: Build
+        shell: bash
+        run: npx electron-builder ${{ matrix.args }} --publish never
       - uses: actions/upload-artifact@v4
         with:
-          name: QuickScan-Windows
-          path: |
-            dist/QuickScan-Setup-*.exe
-            dist/QuickScan-Setup-*.exe.blockmap
-            dist/latest.yml
+          name: QuickScan-${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
       - name: Publish release
-        if: github.ref_type == 'tag'
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/QuickScan-Setup-*.exe dist/QuickScan-Setup-*.exe.blockmap dist/latest.yml --title "QuickScan for Windows $GITHUB_REF_NAME" --generate-notes
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -R out
+          gh release create "$GITHUB_REF_NAME" out/* --title "QuickScan Desktop $GITHUB_REF_NAME" --generate-notes

@@ -11,7 +11,7 @@
   --bg: #0F0F17; --surface: #181824; --surface2: #23232F; --text: #ECEBF7; --muted: #A5A3BD; --primary: #B9B0FF; --primary-soft: #2F2A5C; --border: #2E2E40; --danger: #FF8A7A; --ok: #4FDDB8;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif; }
 #app { display: grid; grid-template-columns: 220px 1fr; height: 100vh; }
 #nav, .pv-nav { background: var(--surface); border-right: 1px solid var(--border); padding: 18px 12px; display: flex; flex-direction: column; gap: 6px; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; font-weight: 800; font-size: 20px; }
@@ -67,7 +67,7 @@ textarea { width: 100%; resize: none; line-height: 1.5; }
 .review .pane { background: var(--surface2); border-radius: 16px; display: grid; place-items: center; padding: 10px; min-height: 280px; }
 .review canvas { max-width: 100%; max-height: 54vh; width: auto; height: auto; touch-action: none; border-radius: 6px; }
 .qr { width: 220px; height: 220px; border-radius: 14px; border: 1px solid var(--border); }
-.code { font: 700 34px/1 "Cascadia Mono", Consolas, monospace; letter-spacing: 6px; color: var(--primary); }
+.code { font: 700 34px/1 "Cascadia Mono", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; letter-spacing: 6px; color: var(--primary); }
 .list { display: flex; flex-direction: column; gap: 8px; }
 .item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
 .item .grow { flex: 1; min-width: 0; }
@@ -97,8 +97,8 @@ svg.i { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: rou
   --bg: #0a0a0f; --surface: #12121a; --surface2: #1b1b27; --text: #ecebf5; --muted: #a3a1b8;
   --primary: #2bd4a8; --primary-soft: #11231f; --border: #2b2b3d; --danger: #ff8a7a; --ok: #2bd4a8;
 }
-[data-theme="night"] body, .pv[data-theme="night"] { font-family: "Segoe UI", system-ui, sans-serif; }
-[data-theme="night"] h1, [data-theme="night"] h2, [data-theme="night"] .brand, [data-theme="night"] .nav-item, [data-theme="night"] .btn, [data-theme="night"] .pill button, [data-theme="night"] .chip { font-family: "Cascadia Mono", Consolas, "Courier New", monospace; }
+[data-theme="night"] body, .pv[data-theme="night"] { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif; }
+[data-theme="night"] h1, [data-theme="night"] h2, [data-theme="night"] .brand, [data-theme="night"] .nav-item, [data-theme="night"] .btn, [data-theme="night"] .pill button, [data-theme="night"] .chip { font-family: "Cascadia Mono", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Courier New", monospace; }
 [data-theme="night"] #nav, [data-theme="night"] .pv-nav { background: #07070b; border-right: 2px solid var(--border); }
 [data-theme="night"] .logo { border-radius: 6px; }
 [data-theme="night"] .nav-item { border-radius: 0; border-left: 3px solid transparent; font-weight: 500; font-size: 14px; }

@@ -242,6 +242,7 @@ async function viewScan(main, reveal) {
 async function startCamera(ui) {
   const saved = localStorage.getItem('qs.camera');
   const ask = (video) => navigator.mediaDevices.getUserMedia({ video, audio: false });
+  try { await window.qs.askCamera(); } catch { /* only macOS needs the system prompt first */ }
   try {
     try {
       cam.stream = await ask({ width: { ideal: 1920 }, height: { ideal: 1080 }, ...(saved ? { deviceId: { exact: saved } } : {}) });
@@ -471,10 +472,14 @@ async function viewSettings(main) {
       h('label', { style: 'display:flex;gap:10px;align-items:center;cursor:pointer' },
         h('input', { type: 'checkbox', checked: s.legacyHttp !== false, onchange: async (e) => { const next = await window.qs.setSettings({ legacyHttp: e.target.checked }); toast(next.legacyHttp ? 'Older phone apps are allowed' : 'Only encrypted connections are accepted'); } }),
         'Allow older phone apps that cannot encrypt (turn this off once your phone is updated)')),
-    h('div', { class: 'card list', style: 'margin-top:14px' },
+    s.selfUpdate === false
+      ? h('div', { class: 'card list', style: 'margin-top:14px' },
+        h('h2', {}, 'Updates'),
+        h('div', { class: 'muted' }, 'On this system QuickScan tells you when a new version is out, then opens its download page. It does not install updates by itself.'))
+      : h('div', { class: 'card list', style: 'margin-top:14px' },
       h('h2', {}, 'Updates'),
       h('label', { style: 'display:flex;gap:10px;align-items:center;cursor:pointer' },
-        h('input', { type: 'checkbox', checked: s.autoUpdate, onchange: async (e) => { const next = await window.qs.setSettings({ autoUpdate: e.target.checked }); state.autoUpdate = next.autoUpdate; renderNav(); toast(next.autoUpdate ? 'Updates will download automatically' : 'You will see an update button when a new version is out'); } }),
+        h('input', { type: 'checkbox', checked: s.autoUpdate, onchange: async (e) => { const next = await window.qs.setSettings({ autoUpdate: e.target.checked }); state.autoUpdate = next.autoUpdate && next.selfUpdate !== false; renderNav(); toast(next.autoUpdate ? 'Updates will download automatically' : 'You will see an update button when a new version is out'); } }),
         'Download and install updates automatically'),
       h('div', { class: 'muted' }, 'Updates download in the background and install quietly when you close QuickScan, with no setup window. When this is off, an Update button appears at the bottom of the sidebar instead.')));
 }
@@ -619,7 +624,7 @@ function showPicker({ cancellable = false } = {}) {
 async function boot() {
   let s = {};
   try { s = await window.qs.getSettings(); } catch { /* run with defaults */ }
-  state.autoUpdate = s.autoUpdate !== false;
+  state.autoUpdate = s.autoUpdate !== false && s.selfUpdate !== false;
   // Before the picker has been used, people who had picked Night in the old dropdown stay on Night.
   let theme = s.theme, variant = s.variant;
   if (!s.themeChosen) {

@@ -74,6 +74,42 @@
         "owner": "notfuz",
         "repo": "QuickScan-Desktop"
       }
-    ]
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office",
+      "icon": "build/icon.png",
+      "maintainer": "notfuz <notfuz@users.noreply.github.com>",
+      "synopsis": "Scan documents with your phone",
+      "artifactName": "QuickScan-${version}-linux-${arch}.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "identity": null,
+      "extendInfo": {
+        "NSCameraUsageDescription": "QuickScan uses the camera to scan documents."
+      },
+      "artifactName": "QuickScan-${version}-mac-${arch}.${ext}"
+    }
   }
 }
