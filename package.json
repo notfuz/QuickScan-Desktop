@@ -9,16 +9,17 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/scan.test.js && node test/server.test.js && node test/export.test.js",
+    "test": "node test/scan.test.js && node test/server.test.js && node test/export.test.js && node test/tls.test.js",
     "dist": "electron-builder --win --publish never"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "1.0.0",
+    "electron-updater": "6.3.9",
     "jszip": "3.10.1",
     "pdf-lib": "1.17.1",
     "qrcode": "1.5.4",
-    "tesseract.js": "5.1.1",
-    "electron-updater": "6.3.9"
+    "selfsigned": "5.5.0",
+    "tesseract.js": "5.1.1"
   },
   "devDependencies": {
     "electron": "33.2.1",

@@ -466,6 +466,12 @@ async function viewSettings(main) {
       h('div', { class: 'muted' }, 'Current theme: ', h('b', {}, (qsLooks().find((l) => l.theme === state.look.theme && l.variant === state.look.variant) || {}).name || 'Night'), '. Classic keeps the original look and has a Light and a Dark version that you choose yourself.'),
       h('div', {}, h('button', { class: 'btn small', onclick: () => showPicker({ cancellable: true }) }, 'Change theme'))),
     h('div', { class: 'card list', style: 'margin-top:14px' },
+      h('h2', {}, 'Phone connections'),
+      h('div', { class: 'muted' }, 'Transfers to and from your phone are encrypted, and the phone only trusts this computer. Older versions of the phone app cannot encrypt. Allowing them keeps them working, but whatever they send can be read by others on your Wi-Fi.'),
+      h('label', { style: 'display:flex;gap:10px;align-items:center;cursor:pointer' },
+        h('input', { type: 'checkbox', checked: s.legacyHttp !== false, onchange: async (e) => { const next = await window.qs.setSettings({ legacyHttp: e.target.checked }); toast(next.legacyHttp ? 'Older phone apps are allowed' : 'Only encrypted connections are accepted'); } }),
+        'Allow older phone apps that cannot encrypt (turn this off once your phone is updated)')),
+    h('div', { class: 'card list', style: 'margin-top:14px' },
       h('h2', {}, 'Updates'),
       h('label', { style: 'display:flex;gap:10px;align-items:center;cursor:pointer' },
         h('input', { type: 'checkbox', checked: s.autoUpdate, onchange: async (e) => { const next = await window.qs.setSettings({ autoUpdate: e.target.checked }); state.autoUpdate = next.autoUpdate; renderNav(); toast(next.autoUpdate ? 'Updates will download automatically' : 'You will see an update button when a new version is out'); } }),
@@ -489,13 +495,14 @@ async function viewTransfer(main) {
         h('div', { class: 'muted' }, 'Or type this address and code in the app:'),
         h('div', {}, h('b', {}, host + ':' + p.port)),
         h('div', { class: 'code' }, p.code),
+        p.fingerprintShort ? h('div', { class: 'muted' }, 'When typing by hand, your phone shows a fingerprint. It must match this one: ', h('b', {}, p.fingerprintShort)) : null,
         h('div', { class: 'muted' }, 'Both devices must be on the same Wi-Fi. The code works once and expires in 5 minutes.'),
         h('div', {}, h('button', { class: 'btn small', onclick: showPairing }, 'New code'))));
   };
   pairBox.replaceChildren(h('div', { class: 'list' }, h('h2', {}, 'Pair a phone'), h('div', { class: 'muted' }, 'Connect over your Wi-Fi to send files both ways.'), h('div', {}, h('button', { class: 'btn primary', onclick: showPairing }, icon('phone'), 'Show pairing code'))));
 
   const devices = h('div', { class: 'list' }, tx.devices.length ? tx.devices.map((d) => h('div', { class: 'item' }, icon('phone'),
-    h('div', { class: 'grow' }, h('div', { class: 'name' }, d.name), h('div', { class: 'muted' }, 'Paired ' + fmtDate(d.pairedAt))),
+    h('div', { class: 'grow' }, h('div', { class: 'name' }, d.name), h('div', { class: 'muted' }, 'Paired ' + fmtDate(d.pairedAt) + (d.secure ? ' · Encrypted' : ' · Not encrypted (older app, update the phone and pair again)'))),
     h('button', { class: 'btn small danger', onclick: async () => { await window.qs.txRemoveDevice(d.id); go('transfer'); } }, 'Remove'))) : h('div', { class: 'muted' }, 'No paired phones yet.'));
 
   const queue = h('div', { class: 'list' }, tx.outbox.length ? tx.outbox.map((f) => h('div', { class: 'item' }, icon('share'),
@@ -525,7 +532,7 @@ async function viewTransfer(main) {
       h('div', { class: 'split' },
         h('div', { class: 'list' }, h('h2', {}, 'Send to phone'), drop, queue, h('h2', { style: 'margin-top:10px' }, 'Received from phone'), inbox),
         h('div', { class: 'list' }, h('h2', {}, 'Paired phones'), devices,
-          h('div', { class: 'muted' }, 'Transfers use your local network only and are not encrypted, so pair on a network you trust. Windows may ask to allow QuickScan through the firewall the first time: allow it on private networks.')))));
+          h('div', { class: 'muted' }, 'Transfers use your local network only and are encrypted when the phone app is up to date. Windows may ask to allow QuickScan through the firewall the first time: allow it on private networks.')))));
 }
 
 // ---- start ----------------------------------------------------------------

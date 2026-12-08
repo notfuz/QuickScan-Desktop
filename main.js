@@ -16,7 +16,7 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
 
 // ---- settings (kept in the user data folder) --------------------------------
-const SETTINGS_DEFAULTS = { syncMode: 'ask', askAfter: 0, autoUpdate: true, theme: 'night', variant: 'light', themeChosen: false };
+const SETTINGS_DEFAULTS = { syncMode: 'ask', askAfter: 0, autoUpdate: true, theme: 'night', variant: 'light', themeChosen: false, legacyHttp: true };
 const THEME_IDS = { night: [null], classic: ['light', 'dark'] };   // keep in step with renderer/themes.js
 const THEME_BG = { night: '#0a0a0f', 'classic-light': '#F7F6FD', 'classic-dark': '#0F0F17' };
 let settings = { ...SETTINGS_DEFAULTS };
@@ -40,6 +40,7 @@ function loadSettings() {
     if (THEME_IDS[raw.theme]) { settings.theme = raw.theme; hadTheme = true; }
     if (raw.variant === 'light' || raw.variant === 'dark') settings.variant = raw.variant;
     if (typeof raw.themeChosen === 'boolean') settings.themeChosen = raw.themeChosen;
+    if (typeof raw.legacyHttp === 'boolean') settings.legacyHttp = raw.legacyHttp;
     if (['on', 'off', 'ask'].includes(raw.syncMode)) settings.syncMode = raw.syncMode;
     if (Number.isFinite(raw.askAfter)) settings.askAfter = raw.askAfter;
     if (typeof raw.autoUpdate === 'boolean') settings.autoUpdate = raw.autoUpdate;
@@ -163,6 +164,7 @@ function setupIpc() {
       applyWindowTheme();
     }
     if (patch && patch.themeChosen === true) settings.themeChosen = true;
+    if (patch && typeof patch.legacyHttp === 'boolean') { settings.legacyHttp = patch.legacyHttp; server.setAllowLegacy(settings.legacyHttp); }
     saveSettings();
     return { ...settings };
   });
@@ -196,7 +198,8 @@ function setupIpc() {
 
   ipcMain.handle('tx:info', () => ({
     name: os.hostname(), port: server.port, hosts: require('./server').lanAddresses(),
-    devices: server.devices.map((d) => ({ id: d.id, name: d.name, pairedAt: d.pairedAt, lastSeen: d.lastSeen })),
+    devices: server.devices.map((d) => ({ id: d.id, name: d.name, pairedAt: d.pairedAt, lastSeen: d.lastSeen, secure: d.secure === true })),
+    legacyHttp: settings.legacyHttp,
     outbox: server.listOutbox(), inbox, inboxDir: server.inboxDir,
   }));
   ipcMain.handle('tx:pairing', async () => {
@@ -266,6 +269,7 @@ async function startServer() {
   server.on('paired', (d) => send('tx:event', { type: 'paired', name: d.name }));
   server.on('devices', () => send('tx:event', { type: 'devices' }));
   server.on('outbox', () => send('tx:event', { type: 'outbox' }));
+  server.allowLegacy = settings.legacyHttp;
   try { await server.start(); } catch (e) { dialog.showErrorBox('QuickScan', 'Could not start the transfer service: ' + e.message); }
 }
 
