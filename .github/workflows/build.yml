@@ -18,23 +18,23 @@ jobs:
             name: Windows
             args: --win
             files: |
-              dist/QuickScan-Windows-Setup-*.exe
-              dist/QuickScan-Windows-Setup-*.exe.blockmap
+              dist/QuickScan-Windows-Setup*.exe
+              dist/QuickScan-Windows-Setup*.exe.blockmap
               dist/latest.yml
           - os: ubuntu-latest
             name: Linux
             args: --linux AppImage deb
             files: |
-              dist/QuickScan-*-linux-*.AppImage
-              dist/QuickScan-*-linux-*.deb
+              dist/QuickScan-linux-*.AppImage
+              dist/QuickScan-linux-*.deb
               dist/latest-linux.yml
           - os: macos-latest
             name: macOS
             args: --mac
             files: |
-              dist/QuickScan-*-mac-*.dmg
-              dist/QuickScan-*-mac-*.zip
-              dist/QuickScan-*-mac-*.blockmap
+              dist/QuickScan-mac-*.dmg
+              dist/QuickScan-mac-*.zip
+              dist/QuickScan-mac-*.blockmap
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5

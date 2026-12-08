@@ -66,7 +66,7 @@
       "uninstallDisplayName": "QuickScan",
       "deleteAppDataOnUninstall": false,
       "runAfterFinish": true,
-      "artifactName": "QuickScan-Windows-Setup-${version}.exe"
+      "artifactName": "QuickScan-Windows-Setup.exe"
     },
     "publish": [
       {
@@ -84,7 +84,7 @@
       "icon": "build/icon.png",
       "maintainer": "notfuz <notfuz@users.noreply.github.com>",
       "synopsis": "Scan documents with your phone",
-      "artifactName": "QuickScan-${version}-linux-${arch}.${ext}"
+      "artifactName": "QuickScan-linux-${arch}.${ext}"
     },
     "mac": {
       "target": [
@@ -109,7 +109,7 @@
       "extendInfo": {
         "NSCameraUsageDescription": "QuickScan uses the camera to scan documents."
       },
-      "artifactName": "QuickScan-${version}-mac-${arch}.${ext}"
+      "artifactName": "QuickScan-mac-${arch}.${ext}"
     }
   }
 }
