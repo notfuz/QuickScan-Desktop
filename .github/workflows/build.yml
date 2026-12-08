@@ -18,8 +18,8 @@ jobs:
             name: Windows
             args: --win
             files: |
-              dist/QuickScan-Setup-*.exe
-              dist/QuickScan-Setup-*.exe.blockmap
+              dist/QuickScan-Windows-Setup-*.exe
+              dist/QuickScan-Windows-Setup-*.exe.blockmap
               dist/latest.yml
           - os: ubuntu-latest
             name: Linux
