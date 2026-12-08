@@ -52,11 +52,6 @@ const fileUrl = (u) => u;
 
 // ---- state ----------------------------------------------------------------
 const MODES = [['single', 'Single'], ['batch', 'Batch'], ['id', 'ID Cards'], ['text', 'Extract Text']];
-// Appearance: 'classic' (the original light look that follows Windows dark mode) or 'night'.
-const THEMES = [['classic', 'Classic'], ['night', 'Night']];
-const loadTheme = () => { try { const t = localStorage.getItem('qs.theme'); return THEMES.some(([id]) => id === t) ? t : 'classic'; } catch { return 'classic'; } };
-const applyTheme = (t) => { document.documentElement.dataset.theme = t; };
-applyTheme(loadTheme());
 const state = {
   view: 'library', scans: [], query: '', detailId: null, detailTab: 'pages',
   orient: localStorage.getItem('qs.orient') === 'landscape' ? 'landscape' : 'portrait',
@@ -92,7 +87,7 @@ function renderNav() {
 function updateButton() {
   const u = state.update;
   if (!u || (state.autoUpdate && !u.downloaded)) return null;
-  const label = u.error ? 'Update failed. Try again' : u.downloading ? 'Downloading' + (u.percent != null ? ' ' + u.percent + '%' : '...') : 'Update to ' + u.version;
+  const label = u.error ? 'Update failed. Try again' : u.downloading ? 'Downloading' + (u.percent != null ? ' ' + u.percent + '%' : '...') : u.downloaded ? 'Restart to update' : 'Update to ' + u.version;
   return h('button', { class: 'update-btn', title: 'QuickScan ' + u.version + ' is available', disabled: u.downloading && !u.error, onclick: () => window.qs.startUpdate() }, icon('down'), h('span', {}, label));
 }
 let navToken = 0;
@@ -468,15 +463,14 @@ async function viewSettings(main) {
       h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => window.qs.txOpenInbox() }, 'Open received folder'), h('button', { class: 'btn small', onclick: () => window.qs.openScans() }, 'Open scans folder'))),
     h('div', { class: 'card list', style: 'margin-top:14px' },
       h('h2', {}, 'Appearance'),
-      h('div', { class: 'muted' }, 'Classic is the original look and follows Windows dark mode. Night is always dark, with flat, bold styling.'),
-      h('select', { onchange: (e) => { try { localStorage.setItem('qs.theme', e.target.value); } catch { /* storage blocked */ } applyTheme(e.target.value); toast('Theme changed'); } },
-        THEMES.map(([id, label]) => h('option', { value: id, selected: loadTheme() === id }, label)))),
+      h('div', { class: 'muted' }, 'Current theme: ', h('b', {}, (qsLooks().find((l) => l.theme === state.look.theme && l.variant === state.look.variant) || {}).name || 'Night'), '. Classic keeps the original look and has a Light and a Dark version that you choose yourself.'),
+      h('div', {}, h('button', { class: 'btn small', onclick: () => showPicker({ cancellable: true }) }, 'Change theme'))),
     h('div', { class: 'card list', style: 'margin-top:14px' },
       h('h2', {}, 'Updates'),
       h('label', { style: 'display:flex;gap:10px;align-items:center;cursor:pointer' },
         h('input', { type: 'checkbox', checked: s.autoUpdate, onchange: async (e) => { const next = await window.qs.setSettings({ autoUpdate: e.target.checked }); state.autoUpdate = next.autoUpdate; renderNav(); toast(next.autoUpdate ? 'Updates will download automatically' : 'You will see an update button when a new version is out'); } }),
         'Download and install updates automatically'),
-      h('div', { class: 'muted' }, 'When this is off, an Update button appears at the bottom of the sidebar instead. Updates install in place without the setup wizard.')));
+      h('div', { class: 'muted' }, 'Updates download in the background and install quietly when you close QuickScan, with no setup window. When this is off, an Update button appears at the bottom of the sidebar instead.')));
 }
 
 async function viewTransfer(main) {
@@ -536,7 +530,7 @@ async function viewTransfer(main) {
 
 // ---- start ----------------------------------------------------------------
 state.autoUpdate = true;
-window.qs.getSettings().then((s) => { state.autoUpdate = s.autoUpdate; return window.qs.getUpdate(); }).then((u) => { if (u) { state.update = u; renderNav(); } }).catch(() => {});
+state.look = qsNormalize(document.documentElement.dataset.theme, document.documentElement.dataset.variant);
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && state.view === 'scan' && !['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(document.activeElement.tagName)) { e.preventDefault(); capture(); }
 });
@@ -554,4 +548,80 @@ window.qs.on('tx:event', (ev) => {
   else if (ev.type === 'delivered') toast(ev.name + ' reached ' + ev.to);
   if (state.view === 'transfer') go('transfer');
 });
-go('library');
+
+// Theme picker: each choice is a live preview built from the real nav, header, button, chip and library-card styles.
+function lookPreview(look) {
+  const box = h('div', { class: 'pv' },
+    h('div', { class: 'pv-nav' },
+      h('div', { class: 'brand' }, h('div', { class: 'logo' }, 'QS')),
+      h('div', { class: 'nav-item active' }, icon('library'), h('span', {}, 'Library')),
+      h('div', { class: 'nav-item' }, icon('camera'), h('span', {}, 'Scan')),
+      h('div', { class: 'nav-item' }, icon('gear'), h('span', {}, 'Settings'))),
+    h('div', { class: 'pv-main' },
+      h('div', { class: 'header' }, h('h1', {}, 'Library')),
+      h('div', { class: 'pv-body' },
+        h('div', { class: 'pv-row' }, h('span', { class: 'btn primary' }, icon('camera', 14), 'Scan'), h('span', { class: 'btn' }, 'Share')),
+        h('div', { class: 'pv-row' },
+          h('div', { class: 'doc' }, h('div', { class: 'thumb' }), h('div', { class: 'meta' }, 'Receipt')),
+          h('div', { style: 'display:flex;flex-direction:column;gap:6px' },
+            h('span', { class: 'chip on' }, 'All'),
+            h('span', { class: 'chip' }, 'PDF'))),
+      )));
+  qsSet(box, look.theme, look.variant);
+  return box;
+}
+function showPicker({ cancellable = false } = {}) {
+  if (document.getElementById('picker')) return;
+  const before = state.look;
+  let chosen = qsLooks().find((l) => l.theme === before.theme && l.variant === before.variant) || qsLooks()[0];
+  // Themes style everything below the element that carries them, so a Night page behind would restyle the Classic
+  // previews. While the picker is open the page is set to a neutral look, and only the heading and buttons wear
+  // the chosen theme. The real look is applied when the choice is confirmed.
+  qsSet(document.documentElement, 'classic', 'light');
+  const root = h('div', { class: 'picker', id: 'picker', role: 'dialog', 'aria-label': 'Choose a theme' });
+  const probe = h('div');
+  const close = (look) => { root.remove(); state.look = qsApply(look.theme, look.variant); };
+  const render = () => {
+    qsSet(probe, chosen.theme, chosen.variant); root.append(probe);
+    const cs = getComputedStyle(probe);
+    for (const v of ['--bg', '--surface', '--surface2', '--text', '--muted', '--primary', '--primary-soft', '--border']) root.style.setProperty(v, cs.getPropertyValue(v));
+    probe.remove();
+    const head = h('div', { class: 'pk-head' }, h('h1', { style: 'text-align:center' }, cancellable ? 'Change theme' : 'Pick your look'),
+      h('div', { class: 'sub' }, 'You can change this any time in Settings.'));
+    const foot = h('div', { class: 'foot' },
+      cancellable ? h('button', { class: 'btn', onclick: () => close(before) }, 'Cancel') : null,
+      h('button', { class: 'btn primary', onclick: async () => {
+        await window.qs.setSettings({ theme: chosen.theme, variant: chosen.variant, themeChosen: true });
+        close(chosen); if (state.view === 'settings') go('settings');
+      } }, 'Use ' + chosen.name));
+    qsSet(head, chosen.theme, chosen.variant); qsSet(foot, chosen.theme, chosen.variant);
+    root.replaceChildren(head,
+      h('div', { class: 'themes', role: 'radiogroup' }, qsLooks().map((l) => {
+        const on = l.theme === chosen.theme && l.variant === chosen.variant;
+        return h('button', { class: 'theme-opt', role: 'radio', 'aria-checked': on ? 'true' : 'false', onclick: () => { chosen = l; render(); root.querySelector('[aria-checked="true"]').focus(); } },
+          lookPreview(l),
+          h('div', { class: 'name' }, h('img', { src: '../build/icons/' + qsIconKey(l.theme, l.variant) + '.png', alt: '' }), l.name, h('span', { class: 'tick' }, icon('check', 18))),
+          h('div', { class: 'muted' }, l.blurb));
+      })), foot);
+  };
+  document.body.append(root);   // in the page before the first render, so the probe's colours can be read
+  render();
+  root.querySelector('[aria-checked="true"]').focus();
+}
+
+async function boot() {
+  let s = {};
+  try { s = await window.qs.getSettings(); } catch { /* run with defaults */ }
+  state.autoUpdate = s.autoUpdate !== false;
+  // Before the picker has been used, people who had picked Night in the old dropdown stay on Night.
+  let theme = s.theme, variant = s.variant;
+  if (!s.themeChosen) {
+    let oldNight = false; try { oldNight = localStorage.getItem('qs.theme') === 'night' && localStorage.getItem('qs.variant') === null; } catch { /* storage blocked */ }
+    if (oldNight) { theme = 'night'; variant = null; }
+  }
+  state.look = qsApply(theme, variant);
+  go('library');
+  if (!s.themeChosen) showPicker();
+  try { const u = await window.qs.getUpdate(); if (u) { state.update = u; renderNav(); } } catch { /* no update info */ }
+}
+boot();

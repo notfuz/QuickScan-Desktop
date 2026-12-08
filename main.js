@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, session, Notification, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, session, Notification, nativeImage, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -16,16 +16,38 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
 
 // ---- settings (kept in the user data folder) --------------------------------
-const SETTINGS_DEFAULTS = { syncMode: 'ask', askAfter: 0, autoUpdate: true };
+const SETTINGS_DEFAULTS = { syncMode: 'ask', askAfter: 0, autoUpdate: true, theme: 'night', variant: 'light', themeChosen: false };
+const THEME_IDS = { night: [null], classic: ['light', 'dark'] };   // keep in step with renderer/themes.js
+const THEME_BG = { night: '#0a0a0f', 'classic-light': '#F7F6FD', 'classic-dark': '#0F0F17' };
 let settings = { ...SETTINGS_DEFAULTS };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+function themeKey() { return settings.theme + (THEME_IDS[settings.theme][0] ? '-' + settings.variant : ''); }
+function themeIcon() {
+  const f = path.join(__dirname, 'build', 'icons', themeKey() + '.png');
+  return fs.existsSync(f) ? f : path.join(__dirname, 'build', 'icon.png');
+}
+function applyWindowTheme() {
+  if (!win || win.isDestroyed()) return;
+  try { win.setIcon(themeIcon()); win.setBackgroundColor(THEME_BG[themeKey()] || THEME_BG.night); } catch { /* cosmetic only */ }
+}
 function loadSettings() {
+  // Anyone who already has a library is an existing user: they keep the Classic look they had (light or dark as
+  // Windows was set at update time) until they choose in the one-time picker. New installs start on Night.
+  const existing = fs.existsSync(settingsFile()) || fs.existsSync(path.join(app.getPath('userData'), 'library'));
+  let hadTheme = false;
   try {
     const raw = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
+    if (THEME_IDS[raw.theme]) { settings.theme = raw.theme; hadTheme = true; }
+    if (raw.variant === 'light' || raw.variant === 'dark') settings.variant = raw.variant;
+    if (typeof raw.themeChosen === 'boolean') settings.themeChosen = raw.themeChosen;
     if (['on', 'off', 'ask'].includes(raw.syncMode)) settings.syncMode = raw.syncMode;
     if (Number.isFinite(raw.askAfter)) settings.askAfter = raw.askAfter;
     if (typeof raw.autoUpdate === 'boolean') settings.autoUpdate = raw.autoUpdate;
   } catch { /* first run */ }
+  if (existing && !hadTheme) {
+    settings.theme = 'classic'; settings.variant = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'; settings.themeChosen = false;
+    saveSettings();
+  } else if (!hadTheme) saveSettings();   // new install: write the Night default now so it is never mistaken for an old one
 }
 function saveSettings() {
   try { fs.writeFileSync(settingsFile(), JSON.stringify(settings)); } catch { /* not fatal */ }
@@ -134,6 +156,13 @@ function setupIpc() {
   ipcMain.handle('settings:set', (_e, patch) => {
     if (patch && ['on', 'off', 'ask'].includes(patch.syncMode)) { settings.syncMode = patch.syncMode; settings.askAfter = 0; }
     if (patch && typeof patch.autoUpdate === 'boolean') { settings.autoUpdate = patch.autoUpdate; autoUpdater.autoDownload = settings.autoUpdate; if (settings.autoUpdate && pendingUpdate) startUpdate(); }
+    if (patch && THEME_IDS[patch.theme]) {
+      settings.theme = patch.theme;
+      const allowed = THEME_IDS[patch.theme];
+      settings.variant = allowed.includes(patch.variant) ? patch.variant : (allowed[0] || 'light');
+      applyWindowTheme();
+    }
+    if (patch && patch.themeChosen === true) settings.themeChosen = true;
     saveSettings();
     return { ...settings };
   });
@@ -242,8 +271,8 @@ async function startServer() {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1180, height: 760, minWidth: 900, minHeight: 600, title: 'QuickScan', autoHideMenuBar: true, backgroundColor: '#F7F6FD',
-    icon: path.join(__dirname, 'build', 'icon.png'),
+    width: 1180, height: 760, minWidth: 900, minHeight: 600, title: 'QuickScan', autoHideMenuBar: true, backgroundColor: THEME_BG[themeKey()] || THEME_BG.night,
+    icon: themeIcon(),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -254,9 +283,8 @@ function createWindow() {
 let pendingUpdate = null;   // { version, downloaded }
 let updating = false;
 function installNow() {
-  // Not silent, so the installer's progress bar is visible. An update skips the setup questions and the
-  // app starts again by itself when it is done.
-  autoUpdater.quitAndInstall(false, true);
+  // Silent: no installer window, no questions. The app closes, updates in place and starts again.
+  autoUpdater.quitAndInstall(true, true);
 }
 function startUpdate() {
   if (!pendingUpdate || updating) return;
@@ -281,12 +309,8 @@ function setupUpdates() {
     pendingUpdate = { version: info.version, downloaded: true };
     send('update:state', { ...pendingUpdate });
     if (!settings.autoUpdate) return installNow(); // they pressed the update button
-    dialog.showMessageBox(win, {
-      type: 'info', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1,
-      title: 'QuickScan update',
-      message: `QuickScan ${info.version} is ready to install.`,
-      detail: 'Restart now to update. A progress window shows while it installs, then QuickScan opens again.',
-    }).then((r) => { if (r.response === 0) installNow(); });
+    // Automatic updates: nothing to click. It installs quietly the next time QuickScan is closed.
+    send('toast', `QuickScan ${info.version} was downloaded. It installs when you close the app.`);
   });
   const check = () => autoUpdater.checkForUpdates().catch(() => {});
   check();

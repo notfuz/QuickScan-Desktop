@@ -36,6 +36,7 @@
       "ocr.js",
       "renderer/**",
       "build/icon.png",
+      "build/icons/*.png",
       "package.json"
     ],
     "asarUnpack": [
